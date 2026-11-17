@@ -1,4 +1,5 @@
 import argparse
+from src.hardware import save_run_metadata
 from src.profiling import profile_decode_bubbles
 
 

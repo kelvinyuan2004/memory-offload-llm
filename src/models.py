@@ -1,54 +1,84 @@
+from typing import Dict
 import torch
-from transformers import AutoTokenizer, AutoModelForCausalLM
+from transformers import AutoModelForCausalLM
+from src.hardware import detect_hardware
 
-MODEL_CONFIGS = {
+MODEL_CONFIGS: Dict[str, dict] = {
     "proxy": {
         "target_id": "facebook/opt-1.3b",
         "draft_id": "facebook/opt-125m",
         "num_layers": 24,
         "hidden_size": 2048,
+        "vocab_size": 50272,
         "layer_fp16_mb": 100.66,   # 12 * 2048^2 * 2 bytes / 1e6
-        "max_fp16_gpu_layers_12gb": 24,
+        "non_layer_fp16_mb": 210.0,
     },
     "full": {
         "target_id": "facebook/opt-6.7b",
         "draft_id": "facebook/opt-125m",
         "num_layers": 32,
         "hidden_size": 4096,
+        "vocab_size": 50272,
         "layer_fp16_mb": 402.65,   # 12 * 4096^2 * 2 bytes / 1e6
-        "max_fp16_gpu_layers_12gb": 24,
+        "non_layer_fp16_mb": 830.0,
     },
 }
 
 
 def _from_pretrained_cached(model_id: str, **kwargs):
-    """Loads strictly from local HF disk cache if available; falls back to Hub only if missing."""
+    """Loads from local HuggingFace disk cache first; falls back to Hub only if missing."""
     try:
         return AutoModelForCausalLM.from_pretrained(model_id, local_files_only=True, **kwargs)
     except OSError:
         return AutoModelForCausalLM.from_pretrained(model_id, local_files_only=False, **kwargs)
 
 
-def build_opt_device_map(gpu_fraction: float, total_layers: int) -> dict:
+def resolve_safe_gpu_layers(scale: str, gpu_fraction: float, enforce_vram_cap: bool = True) -> int:
     """
-    Deterministically assigns exactly round(gpu_fraction * total_layers) decoder
-    layers to cuda:0 and the remaining layers to CPU RAM for weight-streaming offload.
+    Computes target GPU decoder layer count and clamps to safe physical VRAM capacity
+    so smaller GPUs never trigger silent OS shared-memory driver paging.
     """
-    assert 0.0 <= gpu_fraction <= 1.0, "gpu_fraction must be between 0.0 and 1.0"
-    num_gpu_layers = int(round(gpu_fraction * total_layers))
+    assert 0.0 <= gpu_fraction <= 1.0, "gpu_fraction must be in [0.0, 1.0]"
+    cfg = MODEL_CONFIGS[scale]
+    hw = detect_hardware()
 
-    if num_gpu_layers == 0:
+    if not hw.has_cuda or gpu_fraction == 0.0:
+        return 0
+
+    requested_layers = int(round(gpu_fraction * cfg["num_layers"]))
+    if not enforce_vram_cap:
+        return requested_layers
+
+    # Reserve non-decoder footprint (embeddings + lm_head + single streamed layer workspace)
+    available_for_layers_mb = max(0.0, hw.safe_vram_budget_mb - cfg["non_layer_fp16_mb"])
+    max_safe_layers = min(cfg["num_layers"], int(available_for_layers_mb // cfg["layer_fp16_mb"]))
+
+    if requested_layers > max_safe_layers:
+        print(
+            f"  [VRAM Guard] Clamping requested {requested_layers}/{cfg['num_layers']} GPU layers "
+            f"to {max_safe_layers}/{cfg['num_layers']} to stay within {hw.safe_vram_budget_mb:.0f} MB "
+            f"safe budget on {hw.device_name}."
+        )
+        return max_safe_layers
+    return requested_layers
+
+
+def build_opt_device_map(num_gpu_layers: int, total_layers: int, gpu_device: str = "cuda:0") -> dict:
+    """Deterministically maps layers [0, num_gpu_layers) to GPU and remaining layers to CPU RAM."""
+    if num_gpu_layers <= 0:
         return {"": "cpu"}
+    if num_gpu_layers >= total_layers:
+        return {"": gpu_device}
 
     device_map = {
-        "model.decoder.embed_tokens": "cuda:0",
-        "model.decoder.embed_positions": "cuda:0",
-        "model.decoder.final_layer_norm": "cuda:0",
-        "lm_head": "cuda:0",
+        "model.decoder.embed_tokens": gpu_device,
+        "model.decoder.embed_positions": gpu_device,
+        "model.decoder.final_layer_norm": gpu_device,
+        "lm_head": gpu_device,
     }
-    for i in range(total_layers):
-        device_map[f"model.decoder.layers.{i}"] = (
-            "cuda:0" if i < num_gpu_layers else "cpu"
+    for idx in range(total_layers):
+        device_map[f"model.decoder.layers.{idx}"] = (
+            gpu_device if idx < num_gpu_layers else "cpu"
         )
     return device_map
 
@@ -57,11 +87,15 @@ def load_target_model(
     scale: str = "proxy",
     gpu_fraction: float = 0.5,
     dtype: torch.dtype = torch.float16,
+    enforce_vram_cap: bool = True,
 ):
-    """Loads the Target OPT model with a deterministic GPU/CPU layer split."""
+    """Loads the Target OPT model with a deterministic, hardware-safe GPU/CPU layer split."""
     assert scale in MODEL_CONFIGS, f"Scale must be one of {list(MODEL_CONFIGS.keys())}"
     cfg = MODEL_CONFIGS[scale]
-    device_map = build_opt_device_map(gpu_fraction, cfg["num_layers"])
+    hw = detect_hardware()
+
+    num_gpu_layers = resolve_safe_gpu_layers(scale, gpu_fraction, enforce_vram_cap=enforce_vram_cap)
+    device_map = build_opt_device_map(num_gpu_layers, cfg["num_layers"], gpu_device=hw.device_str)
 
     model = _from_pretrained_cached(
         cfg["target_id"],
@@ -75,44 +109,52 @@ def load_target_model(
 
 def load_draft_model(
     scale: str = "proxy",
-    device: str = "cuda:0",
+    device: str | None = None,
     dtype: torch.dtype = torch.float16,
 ):
-    """Loads the small Draft OPT model pinned 100% in GPU VRAM."""
+    """Loads the small Draft OPT model pinned in target device memory."""
     assert scale in MODEL_CONFIGS, f"Scale must be one of {list(MODEL_CONFIGS.keys())}"
     cfg = MODEL_CONFIGS[scale]
+    target_device = device if device is not None else detect_hardware().device_str
 
     draft = _from_pretrained_cached(
         cfg["draft_id"],
         dtype=dtype,
         low_cpu_mem_usage=True,
-    ).to(device)
+    ).to(target_device)
     draft.eval()
     return draft
 
 
+def get_model_input_device(model) -> str:
+    """Inspects ground-truth embedding parameter residency to determine where input_ids belong."""
+    embed_device = next(model.model.decoder.embed_tokens.parameters()).device
+    return str(embed_device)
+
+
 def get_offload_summary(model, scale: str = "proxy") -> dict:
-    """Inspects hf_device_map to return exact layer counts and PCIe transfer volume per step."""
+    """
+    Queries ground-truth PyTorch parameter devices across all decoder layers
+    (ignoring accelerate's internal meta-device placeholders on offloaded CPU hooks).
+    """
     cfg = MODEL_CONFIGS[scale]
-    hf_map = getattr(model, "hf_device_map", {"": "cpu"})
+    total_layers = cfg["num_layers"]
+    gpu_layers = 0
 
-    if "" in hf_map and hf_map[""] == "cpu":
-        gpu_layers = 0
-        cpu_layers = cfg["num_layers"]
-    else:
-        gpu_layers = sum(
-            1 for k, v in hf_map.items()
-            if k.startswith("model.decoder.layers.") and str(v) in ["0", "cuda:0"]
-        )
-        cpu_layers = cfg["num_layers"] - gpu_layers
+    for layer in model.model.decoder.layers:
+        param_dev = next(layer.parameters()).device
+        if param_dev.type == "cuda":
+            gpu_layers += 1
 
+    cpu_layers = total_layers - gpu_layers
     layer_mb = cfg["layer_fp16_mb"]
     return {
         "scale": scale,
         "target_id": cfg["target_id"],
-        "total_layers": cfg["num_layers"],
+        "total_layers": total_layers,
         "gpu_layers": gpu_layers,
         "cpu_layers": cpu_layers,
+        "actual_gpu_fraction": round(gpu_layers / total_layers, 4),
         "gpu_layer_mb": round(gpu_layers * layer_mb, 2),
         "pcie_spill_mb_per_step": round(cpu_layers * layer_mb, 2),
     }

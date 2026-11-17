@@ -1,0 +1,1 @@
+"""Core library for offloaded LLM profiling, roofline modeling, and visualization."""

@@ -1,5 +1,6 @@
 import gc
-import os
+import json
+import platform
 import time
 from dataclasses import dataclass
 from pathlib import Path
@@ -42,9 +43,12 @@ def detect_hardware(device_index: int = 0, vram_headroom_ratio: float = 0.85) ->
 
 
 def set_deterministic_env(seed: int = 999, cpu_threads: int = 8) -> None:
-    """Pins CPU thread counts and RNG seeds for reproducible DDR bandwidth and token trajectories."""
-    os.environ["OMP_NUM_THREADS"] = str(cpu_threads)
-    os.environ["MKL_NUM_THREADS"] = str(cpu_threads)
+    """Pins the intra-op CPU thread count and RNG seeds.
+
+    Note: OMP_NUM_THREADS / MKL_NUM_THREADS are read when torch is imported, so setting them
+    here (after import) has no effect. torch.set_num_threads() is what actually takes effect.
+    Thread-to-core placement (P-core vs E-core) is NOT controlled; record it as a caveat.
+    """
     torch.set_num_threads(cpu_threads)
     torch.manual_seed(seed)
     if torch.cuda.is_available():
@@ -64,3 +68,26 @@ def sync_timer() -> float:
     if torch.cuda.is_available():
         torch.cuda.synchronize()
     return time.perf_counter()
+
+
+def save_run_metadata(name: str, args: dict) -> Path:
+    """Writes results/<name>_meta.json recording exactly how a result CSV was produced."""
+    import transformers
+
+    meta = {
+        "args": args,
+        "torch": torch.__version__,
+        "transformers": transformers.__version__,
+        "cuda_device": torch.cuda.get_device_name(0) if torch.cuda.is_available() else None,
+        "torch_cpu_threads": torch.get_num_threads(),
+        "is_wsl": "microsoft" in platform.uname().release.lower(),
+        "kernel": platform.uname().release,
+    }
+    prompt_file = get_project_root() / "data" / "eval_prompts_by_domain.pt"
+    if prompt_file.exists():
+        meta["prompt_meta"] = torch.load(prompt_file, weights_only=True).get("meta", "MISSING (pre-fix prompts)")
+    path = get_project_root() / "results" / f"{name}_meta.json"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(meta, indent=2))
+    print(f"[meta] Wrote {path}")
+    return path

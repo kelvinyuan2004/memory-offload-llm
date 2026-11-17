@@ -88,14 +88,21 @@ def load_target_model(
     gpu_fraction: float = 0.5,
     dtype: torch.dtype = torch.float16,
     enforce_vram_cap: bool = True,
+    cpu_dtype: torch.dtype | None = None,
 ):
-    """Loads the Target OPT model with a deterministic, hardware-safe GPU/CPU layer split."""
+    """Loads the Target OPT model with a deterministic, hardware-safe GPU/CPU layer split.
+
+    cpu_dtype: optional dtype override used ONLY for the pure-CPU baseline (gpu_fraction=0),
+    e.g. torch.float32, because the i9-12900K has no native FP16 arithmetic.
+    """
     assert scale in MODEL_CONFIGS, f"Scale must be one of {list(MODEL_CONFIGS.keys())}"
     cfg = MODEL_CONFIGS[scale]
     hw = detect_hardware()
 
     num_gpu_layers = resolve_safe_gpu_layers(scale, gpu_fraction, enforce_vram_cap=enforce_vram_cap)
     device_map = build_opt_device_map(num_gpu_layers, cfg["num_layers"], gpu_device=hw.device_str)
+    if num_gpu_layers == 0 and cpu_dtype is not None:
+        dtype = cpu_dtype
 
     model = _from_pretrained_cached(
         cfg["target_id"],
@@ -104,7 +111,14 @@ def load_target_model(
         low_cpu_mem_usage=True,
     )
     model.eval()
+    _assert_dtype(model, dtype)
     return model
+
+
+def _assert_dtype(model, expected: torch.dtype) -> None:
+    """Guards against older transformers versions silently ignoring `dtype=` and loading FP32."""
+    found = {p.dtype for p in model.parameters() if p.is_floating_point()}
+    assert found == {expected}, f"Expected all parameters in {expected}, found {found}"
 
 
 def load_draft_model(
@@ -123,6 +137,7 @@ def load_draft_model(
         low_cpu_mem_usage=True,
     ).to(target_device)
     draft.eval()
+    _assert_dtype(draft, dtype)
     return draft
 
 

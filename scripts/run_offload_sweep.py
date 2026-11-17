@@ -6,7 +6,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="Sweep GPU/CPU residency fractions and log TTFT & ITL.")
     parser.add_argument("--scale", choices=["proxy", "full"], default="proxy")
     parser.add_argument("--fractions", type=float, nargs="+", default=None)
-    parser.add_argument("--num-prompts", type=int, default=3)
+    parser.add_argument("--num-prompts", type=int, default=10)
     parser.add_argument("--decode-steps", type=int, default=16)
     args = parser.parse_args()
 
@@ -18,6 +18,7 @@ def main() -> None:
         save_csv=True,
     )
     print("\n" + df.to_string(index=False))
+    save_run_metadata(f"offload_sweep_{args.scale}", vars(args))
 
 
 if __name__ == "__main__":

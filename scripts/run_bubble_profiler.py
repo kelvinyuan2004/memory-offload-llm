@@ -17,6 +17,7 @@ def main() -> None:
     )
     print("\n" + df.to_string(index=False))
     print("\nTop 10 CUDA Events by Device Time:\n" + top_events)
+    save_run_metadata(f"bubble_breakdown_{args.scale}", vars(args))
 
 
 if __name__ == "__main__":

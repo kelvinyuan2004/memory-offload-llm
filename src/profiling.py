@@ -1,3 +1,4 @@
+import statistics
 from pathlib import Path
 from typing import Iterable, List, Tuple
 import pandas as pd
@@ -20,6 +21,12 @@ def measure_ttft_and_itl(
     input_device = get_model_input_device(model)
     ttft_list: List[float] = []
     itl_list: List[float] = []
+
+    # Untimed warm-up prefill: absorbs CUDA context / cuBLAS / oneDNN init and accelerate's
+    # first-call hook setup, which would otherwise inflate the first prompt's TTFT.
+    warm_out = model(input_ids=prompts[0:1].to(input_device), use_cache=True)
+    del warm_out
+    sync_timer()
 
     for idx in range(prompts.shape[0]):
         input_ids = prompts[idx : idx + 1].to(input_device)
@@ -46,11 +53,15 @@ def measure_ttft_and_itl(
 
         itl_list.append(((t3 - t2) * 1000.0) / decode_steps)
 
-    mean_ttft = sum(ttft_list) / len(ttft_list)
-    mean_itl = sum(itl_list) / len(itl_list)
+    mean_ttft = statistics.fmean(ttft_list)
+    mean_itl = statistics.fmean(itl_list)
     return {
+        "num_prompts": len(ttft_list),
+        "decode_steps": decode_steps,
         "ttft_ms": round(mean_ttft, 2),
+        "ttft_std_ms": round(statistics.stdev(ttft_list), 2) if len(ttft_list) > 1 else 0.0,
         "itl_ms": round(mean_itl, 2),
+        "itl_std_ms": round(statistics.stdev(itl_list), 2) if len(itl_list) > 1 else 0.0,
         "tokens_per_sec": round(1000.0 / mean_itl, 2),
     }
 
@@ -58,7 +69,7 @@ def measure_ttft_and_itl(
 def run_residency_sweep(
     scale: str = "proxy",
     fractions: Iterable[float] | None = None,
-    num_prompts: int = 3,
+    num_prompts: int = 10,
     decode_steps: int = 16,
     save_csv: bool = True,
 ) -> pd.DataFrame:
@@ -133,41 +144,62 @@ def profile_decode_bubbles(
             past_kv = out.past_key_values
             next_token = out.logits[:, -1:, :].argmax(dim=-1)
 
-    t0 = sync_timer()
+    # (1) UNPROFILED wall-clock per step: the profiler itself adds per-op CPU overhead, and its
+    #     __enter__/__exit__ (trace start + event parsing) must not be charged to decode steps.
+    with torch.no_grad():
+        t0 = sync_timer()
+        for _ in range(profile_steps):
+            out = model(input_ids=next_token, past_key_values=past_kv, use_cache=True)
+            past_kv = out.past_key_values
+            next_token = out.logits[:, -1:, :].argmax(dim=-1)
+        t1 = sync_timer()
+    wall_step_ms = ((t1 - t0) * 1000.0) / profile_steps
+
+    # (2) PROFILED steps, timed strictly inside the profiler context for reference only.
     with profile(
         activities=[ProfilerActivity.CPU, ProfilerActivity.CUDA],
         record_shapes=True,
         with_stack=False,
     ) as prof:
+        tp0 = sync_timer()
         for _ in range(profile_steps):
             with torch.no_grad():
                 out = model(input_ids=next_token, past_key_values=past_kv, use_cache=True)
                 past_kv = out.past_key_values
                 next_token = out.logits[:, -1:, :].argmax(dim=-1)
             torch.cuda.synchronize()
-    t1 = sync_timer()
+        tp1 = sync_timer()
+    profiled_wall_step_ms = ((tp1 - tp0) * 1000.0) / profile_steps
 
-    wall_step_ms = ((t1 - t0) * 1000.0) / profile_steps
     key_avgs = prof.key_averages()
 
-    # Sum strictly hardware-level CUDA kernels & DMA events (self_cpu_time_total == 0)
+    # Sum strictly hardware-level CUDA kernels & DMA events (self_cpu_time_total == 0).
+    # Only Host->Device copies count as PCIe weight streaming; DtoD/DtoH copies go to their own bucket.
     h2d_us = 0.0
+    h2d_calls = 0
+    other_copy_us = 0.0
     compute_us = 0.0
     for evt in key_avgs:
         dev_us = float(getattr(evt, "self_device_time_total", getattr(evt, "self_cuda_time_total", 0.0)))
         cpu_us = float(getattr(evt, "self_cpu_time_total", 0.0))
         if dev_us <= 0.0 or cpu_us > 0.0:
             continue
-        if "memcpy" in evt.key.lower():
+        key = evt.key.lower()
+        if "memcpy" in key and "htod" in key:
             h2d_us += dev_us
+            h2d_calls += evt.count
+        elif "memcpy" in key or "memset" in key:
+            other_copy_us += dev_us
         else:
             compute_us += dev_us
 
     h2d_step_ms = (h2d_us / 1000.0) / profile_steps
     compute_step_ms = (compute_us / 1000.0) / profile_steps
-    cpu_overhead_ms = max(0.0, wall_step_ms - (h2d_step_ms + compute_step_ms))
+    other_copy_step_ms = (other_copy_us / 1000.0) / profile_steps
+    # Residual = unattributed host time (accelerate hooks, allocator, Python, launch gaps).
+    cpu_overhead_ms = max(0.0, wall_step_ms - (h2d_step_ms + compute_step_ms + other_copy_step_ms))
 
-    total_cuda_ms = h2d_step_ms + compute_step_ms
+    total_cuda_ms = h2d_step_ms + compute_step_ms + other_copy_step_ms
     cuda_bubble_pct = (h2d_step_ms / total_cuda_ms * 100.0) if total_cuda_ms > 0 else 0.0
     wall_bubble_pct = ((wall_step_ms - compute_step_ms) / wall_step_ms * 100.0) if wall_step_ms > 0 else 0.0
     eff_gbps = (
@@ -181,9 +213,12 @@ def profile_decode_bubbles(
         "gpu_fraction": summary["actual_gpu_fraction"],
         "pcie_spill_mb": summary["pcie_spill_mb_per_step"],
         "wall_step_ms": round(wall_step_ms, 2),
+        "profiled_wall_step_ms": round(profiled_wall_step_ms, 2),
         "pcie_h2d_ms": round(h2d_step_ms, 2),
+        "h2d_calls_per_step": round(h2d_calls / profile_steps, 1),
         "gpu_compute_ms": round(compute_step_ms, 2),
-        "cpu_hook_overhead_ms": round(cpu_overhead_ms, 2),
+        "other_copy_ms": round(other_copy_step_ms, 2),
+        "unattributed_host_ms": round(cpu_overhead_ms, 2),
         "pcie_share_of_cuda_pct": round(cuda_bubble_pct, 2),
         "sm_idle_bubble_pct": round(wall_bubble_pct, 2),
         "effective_pcie_gbps": round(eff_gbps, 2),
@@ -200,6 +235,23 @@ def profile_decode_bubbles(
     del model
     cleanup_memory()
     return df, top_events_table
+
+
+@torch.no_grad()
+def _fill_random_(cpu_tensor: torch.Tensor, device_str: str) -> None:
+    """Writes random values into every page of a host tensor (generated on GPU for speed)."""
+    shape = tuple(cpu_tensor.shape)
+    if cpu_tensor.dtype == torch.float16:
+        src = torch.randn(shape, dtype=torch.float16, device=device_str).mul_(0.02)
+    elif cpu_tensor.dtype == torch.int8:
+        src = torch.randint(-128, 128, shape, dtype=torch.int8, device=device_str)
+    elif cpu_tensor.dtype == torch.uint8:  # two packed INT4 nibbles per byte
+        src = torch.randint(0, 256, shape, dtype=torch.uint8, device=device_str)
+    else:
+        raise ValueError(f"Unsupported host dtype {cpu_tensor.dtype}")
+    cpu_tensor.copy_(src)
+    del src
+    torch.cuda.synchronize()
 
 
 @torch.no_grad()
@@ -246,6 +298,12 @@ def benchmark_layer_offload_config(
     else:
         raise ValueError(f"Unsupported precision: {precision}")
 
+    # Fill host weights with real random data. torch.empty() on pageable memory leaves pages
+    # untouched, so the OS maps them to the shared zero page and the driver's staging memcpy
+    # reads from CPU cache instead of DRAM -> optimistic "Pageable" bandwidth. Writing every
+    # page also makes GEMM timings use realistic (non-zero) data.
+    _fill_random_(cpu_weight, device_str)
+
     start_h2d = torch.cuda.Event(enable_timing=True)
     end_h2d = torch.cuda.Event(enable_timing=True)
     end_compute = torch.cuda.Event(enable_timing=True)
@@ -280,13 +338,17 @@ def benchmark_layer_offload_config(
             h2d_ms_list.append(start_h2d.elapsed_time(end_h2d))
             compute_ms_list.append(end_h2d.elapsed_time(end_compute))
 
-    layer_h2d_ms = sum(h2d_ms_list) / len(h2d_ms_list)
-    layer_compute_ms = sum(compute_ms_list) / len(compute_ms_list)
+    layer_h2d_ms = statistics.fmean(h2d_ms_list)
+    layer_compute_ms = statistics.fmean(compute_ms_list)
+    layer_total_std_ms = statistics.stdev([h + c for h, c in zip(h2d_ms_list, compute_ms_list)])
     layer_mb = (num_params * bytes_per_param) / 1e6
 
+    # NOTE: single-layer microbenchmark (one contiguous 3d x 4d weight per layer, no accelerate
+    # hooks) extrapolated linearly to num_offloaded_layers. Label it as such in the report.
     step_h2d_ms = layer_h2d_ms * num_offloaded_layers
     step_compute_ms = layer_compute_ms * num_offloaded_layers
-    step_total_ms = step_h2d_ms + step_compute_ms
+    step_total_ms = step_h2d_ms + step_compute_ms             # serialized (what was measured)
+    step_overlap_ms = max(step_h2d_ms, step_compute_ms)       # ideal double-buffered lower bound
     spill_mb = layer_mb * num_offloaded_layers
     eff_gbps = (spill_mb / 1000.0) / (step_h2d_ms / 1000.0) if step_h2d_ms > 0 else 0.0
     bit_width = int(bytes_per_param * 8)
@@ -304,6 +366,9 @@ def benchmark_layer_offload_config(
         "step_pcie_h2d_ms": round(step_h2d_ms, 2),
         "step_dequant_gemm_ms": round(step_compute_ms, 2),
         "step_total_offload_ms": round(step_total_ms, 2),
+        "step_total_std_ms": round(layer_total_std_ms * num_offloaded_layers, 2),  # assumes per-layer variation repeats across layers; label as approximate
+        "step_overlap_bound_ms": round(step_overlap_ms, 2),
+        "amortized_ms_per_token": round(step_total_ms / gamma, 2),
         "bubble_pct": round(step_h2d_ms / step_total_ms * 100.0, 2),
         "effective_pcie_gbps": round(eff_gbps, 2),
     }

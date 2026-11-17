@@ -9,6 +9,7 @@ def main() -> None:
 
     df = run_mixed_precision_roofline(scale=args.scale, save_csv=True)
     print("\n" + df.to_string(index=False))
+    save_run_metadata(f"mixed_precision_roofline_{args.scale}", vars(args))
 
 
 if __name__ == "__main__":

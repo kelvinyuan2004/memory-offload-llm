@@ -1,0 +1,20 @@
+# Byte-compiled / cache
+__pycache__/
+*.py[cod]
+.pytest_cache/
+
+# Generated data, profiler traces, and local model caches
+data/*.pt
+data/*.json
+results/*.json
+results/*.csv
+results/*.pdf
+results/*.png
+hf_cache/
+
+# Environment & IDE
+.env
+.venv/
+.vscode/
+.idea/
+.DS_Store

@@ -54,11 +54,12 @@ All dataset tokenization, prompt padding/truncation (`L_prefill = 128`), and mod
 
 Run the setup script for your target environment:
 
+For rapid development / laptop testing:
 ```bash
-# For rapid development / laptop testing:
 python scripts/setup_assets.py --scale proxy
-
-# For full-scale benchmarking on the RTX 4070 node:
+```
+For full-scale benchmarking on ~~the RTX 4070~~ any larger node:
+```bash
 python scripts/setup_assets.py --scale full
 ```
 

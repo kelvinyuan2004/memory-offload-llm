@@ -43,7 +43,7 @@ nvidia-smi --query-gpu=name,pcie.link.gen.max,pcie.link.gen.current,pcie.link.wi
 
 ---
 
-## 2. One-Command Asset Setup & Smoke Test
+## 2. One-Command Asset Setup & Setup Verification
 
 All dataset tokenization, prompt padding/truncation (`L_prefill = 128`), and model weight caching are handled by `scripts/setup_assets.py`. To support both lightweight laptop development and full-scale GPU benchmarking without code changes, choose between two scales:
 
@@ -66,7 +66,7 @@ python scripts/setup_assets.py --scale full
 What `setup_assets.py` does automatically:
 1. Downloads the tokenizer and builds a deterministic evaluation prompt tensor at `data/eval_prompts_128.pt` (gitignored).
 2. Pre-fetches the Draft and Target model checkpoints into your local HuggingFace cache.
-3. Executes a hardware smoke test running a 50%-GPU / 50%-CPU offloaded forward pass to verify `accelerate` hooks and device placement.
+3. Executes a hardware setup verification running a 50%-GPU / 50%-CPU offloaded forward pass to verify `accelerate` hooks and device placement.
 
 ---
 

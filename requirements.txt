@@ -8,3 +8,4 @@ numpy>=1.26.0
 pandas>=2.2.0
 matplotlib>=3.9.0
 tqdm>=4.66.0
+hf_transfer>=0.1.8

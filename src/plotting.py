@@ -14,6 +14,45 @@ plt.rcParams.update({
 })
 
 
+CPU_COLOR = "#2ca02c"
+
+
+def _plot_against_cpu_baseline(ax, df, metric, std_col, color, marker, offload_label, unit):
+    """
+    Draws offloaded configs (gpu_layers > 0) as one connected line, and the pure-CPU run (0% GPU)
+    as a separate green reference point plus a dashed baseline across the panel. The two are
+    different execution regimes, so they are never joined by a line. Each offloaded point is
+    annotated with its speedup/slowdown relative to the CPU baseline (lower latency is better).
+    """
+    xs = np.arange(len(df))
+    vals = df[metric].to_numpy(dtype=float)
+    errs = df[std_col].to_numpy(dtype=float) if std_col in df else None
+    offloaded = (df["gpu_layers"] > 0).to_numpy()
+
+    ax.errorbar(xs[offloaded], vals[offloaded], yerr=None if errs is None else errs[offloaded],
+                capsize=4, marker=marker, linewidth=2.2, markersize=7, color=color, label=offload_label)
+
+    cpu_val = None
+    if (~offloaded).any():
+        cpu_val = vals[~offloaded][0]
+        ax.axhline(cpu_val, color=CPU_COLOR, linestyle="--", linewidth=1.6, zorder=1)
+        # linestyle="--" draws nothing for a single point, but gives the legend entry a dashed
+        # segment through the marker, so one entry explains both the green point and the line.
+        ax.errorbar(xs[~offloaded], vals[~offloaded], yerr=None if errs is None else errs[~offloaded],
+                    capsize=4, marker="D", markersize=8, linestyle="--", linewidth=1.6, color=CPU_COLOR,
+                    label=f"Pure CPU baseline, 0% GPU ({cpu_val:.0f} {unit})")
+
+    for x, v, is_off in zip(xs, vals, offloaded):
+        text = f"{v:.0f} ms"
+        if is_off and cpu_val is not None:
+            ratio = cpu_val / v
+            text += f"\n({ratio:.1f}× faster)" if ratio >= 1 else f"\n({1 / ratio:.1f}× slower)"
+        ax.annotate(text, (x, v), textcoords="offset points", xytext=(0, 10), ha="center", fontsize=9,
+                    zorder=5, bbox=dict(boxstyle="round,pad=0.2", fc="white", ec="none", alpha=0.9))
+
+    ax.set_ylim(0, vals.max() * 1.45)  # headroom so the legend never covers point labels
+
+
 def plot_offload_scaling(
     df: pd.DataFrame,
     scale: str = "full",
@@ -25,47 +64,23 @@ def plot_offload_scaling(
 
     fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(11.5, 4.4))
 
-    ttft_err = df["ttft_std_ms"] if "ttft_std_ms" in df else None
-    ax1.errorbar(range(len(df)), df["ttft_ms"], yerr=ttft_err, capsize=4,
-                 marker="o", linewidth=2.2, markersize=7, color="#1f77b4")
-    for idx, val in enumerate(df["ttft_ms"]):
-        ax1.annotate(f"{val:.0f} ms", (idx, val), textcoords="offset points", xytext=(0, 8), ha="center", fontsize=9)
-    ax1.set_xticks(range(len(df)))
-    ax1.set_xticklabels(labels)
+    _plot_against_cpu_baseline(ax1, df, "ttft_ms", "ttft_std_ms", color="#1f77b4", marker="o",
+                               offload_label="GPU offload (ratio vs. CPU)", unit="ms")
     ax1.set_ylabel("Prefill Time-To-First-Token (ms)")
-    ax1.set_xlabel("GPU Layer Residency")
     ax1.set_title("(a) Prefill Phase (L=128, BLAS-3 GEMM)\nAmortized Weight Transfer")
-    ax1.grid(True, linestyle="--", alpha=0.5)
-    ax1.set_ylim(0, df["ttft_ms"].max() * 1.18)
-    ax1.set_xlim(-0.5, len(df) - 0.5)  # keep end-point labels inside the axes
 
-    # Draw the red line through OFFLOADED configs only; the 0% row is pure CPU (a different regime),
-    # so connecting it to 25% would imply a continuous trend that does not exist.
-    xs = np.arange(len(df))
-    offloaded = (df["gpu_layers"] > 0).values
-    itl_err = df["itl_std_ms"].values if "itl_std_ms" in df else None
-    ax2.errorbar(xs[offloaded], df["itl_ms"].values[offloaded],
-                 yerr=itl_err[offloaded] if itl_err is not None else None, capsize=4,
-                 marker="s", linewidth=2.2, markersize=7, color="#d62728", label="Offloaded Decode ITL (B=1)")
-    cpu_rows = df[df["gpu_layers"] == 0]
-    if not cpu_rows.empty:
-        cpu_itl = cpu_rows["itl_ms"].values[0]
-        ax2.axhline(cpu_itl, color="#2ca02c", linestyle="--", linewidth=1.8,
-                    label=f"Pure CPU Baseline, FP16 ({cpu_itl:.1f} ms/tok)")
-        ax2.plot(xs[~offloaded], df["itl_ms"].values[~offloaded], marker="o", markersize=8,
-                 linestyle="none", color="#2ca02c")
-
-    for idx, val in enumerate(df["itl_ms"]):
-        ax2.annotate(f"{val:.0f} ms", (idx, val), textcoords="offset points", xytext=(0, 8), ha="center", fontsize=9)
-    ax2.set_xticks(range(len(df)))
-    ax2.set_xticklabels(labels)
+    _plot_against_cpu_baseline(ax2, df, "itl_ms", "itl_std_ms", color="#d62728", marker="s",
+                               offload_label="GPU offload (ratio vs. CPU)", unit="ms/tok")
     ax2.set_ylabel("Decode Inter-Token Latency (ms/token)")
-    ax2.set_xlabel("GPU Layer Residency")
     ax2.set_title("(b) Autoregressive Decode (B=1, BLAS-2 GEMV)\nPCIe Weight-Streaming Bottleneck")
-    ax2.legend(loc="upper right")
-    ax2.grid(True, linestyle="--", alpha=0.5)
-    ax2.set_ylim(0, df["itl_ms"].max() * 1.45)  # headroom so the legend never covers point labels
-    ax2.set_xlim(-0.5, len(df) - 0.5)
+
+    for ax in (ax1, ax2):
+        ax.set_xticks(range(len(df)))
+        ax.set_xticklabels(labels)
+        ax.set_xlabel("GPU Layer Residency")
+        ax.grid(True, linestyle="--", alpha=0.5)
+        ax.legend(loc="upper right")
+        ax.set_xlim(-0.5, len(df) - 0.5)  # keep end-point labels inside the axes
 
     fig.tight_layout()
     if save_dir is not None:
@@ -94,11 +109,14 @@ def plot_mixed_precision_roofline(
 
     ax1.bar(x, h2d_vals, width=0.55, color="#e15759", label="PCIe H2D DMA Stall (ms)")
     ax1.bar(x, comp_vals, width=0.55, bottom=h2d_vals, color="#4e79a7", label="GPU Dequant + GEMV Compute (ms)")
+    stds = g1["step_total_std_ms"].values if "step_total_std_ms" in g1 else np.zeros_like(totals)
     if "step_total_std_ms" in g1:
-        ax1.errorbar(x, totals, yerr=g1["step_total_std_ms"].values, fmt="none", ecolor="black", capsize=4)
+        ax1.errorbar(x, totals, yerr=stds, fmt="none", ecolor="black", capsize=4)
     for idx, tot in enumerate(totals):
         bub = g1.iloc[idx]["bubble_pct"]
-        ax1.annotate(f"{tot:.0f} ms\n({bub:.0f}% I/O)", (idx, tot), textcoords="offset points", xytext=(0, 5), ha="center", fontsize=8.5)
+        # Anchor the label above the top of the error bar so the bar never crosses the text.
+        ax1.annotate(f"{tot:.0f} ms\n({bub:.0f}% I/O)", (idx, tot + stds[idx]), textcoords="offset points",
+                     xytext=(0, 5), ha="center", fontsize=8.5)
 
     ax1.set_xticks(x)
     ax1.set_xticklabels(bar_labels)
@@ -106,7 +124,7 @@ def plot_mixed_precision_roofline(
     ax1.set_title(r"(a) Host-Memory Pinning & Mixed Precision ($\gamma$=1)" "\nPer-layer microbenchmark, extrapolated")
     ax1.legend(loc="upper right")
     ax1.grid(True, axis="y", linestyle="--", alpha=0.5)
-    ax1.set_ylim(0, totals.max() * 1.24)
+    ax1.set_ylim(0, (totals + stds).max() * 1.24)
 
     fp16_g = df[(df["precision"] == "FP16") & (df["host_memory"] == "Pinned")].sort_values("gamma_block")
     gammas = fp16_g["gamma_block"].values
@@ -133,7 +151,7 @@ def plot_mixed_precision_roofline(
     ax2.set_xticklabels([rf"$\gamma$ = {g}" for g in gammas])
     ax2.set_ylabel("Latency (ms)")
     ax2.set_xlabel(r"Speculative Verification Block Size ($\gamma$)")
-    ax2.set_title("(b) Communication-Avoiding Blocked Verification")
+    ax2.set_title(r"(b) Batched Verification Cost vs. Block Size $\gamma$")
     ax2.legend(loc="upper right", fontsize=8.5)
     ax2.grid(True, axis="y", linestyle="--", alpha=0.5)
     ax2.set_ylim(0, step_totals.max() * 1.75)  # headroom so the legend never covers bar labels

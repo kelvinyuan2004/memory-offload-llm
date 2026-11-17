@@ -2,15 +2,19 @@
 __pycache__/
 *.py[cod]
 .pytest_cache/
+.ipynb_checkpoints/
 
-# Generated data, profiler traces, and local model caches
+# Generated prompt tensors and local model caches (rebuilt by scripts/setup_assets.py)
 data/*.pt
 data/*.json
-results/*.json
-results/*.csv
-results/*.pdf
-results/*.png
 hf_cache/
+
+# Raw torch.profiler traces: tens to hundreds of MB, over GitHub's 100 MB file limit.
+# Regenerate with scripts/run_bubble_profiler.py. The figure (fig2a) and CSV derived from them ARE committed.
+results/trace_*.json
+
+# Everything else in results/ is committed on purpose: small CSVs, *_meta.json provenance
+# (versions, threads, prompt sources), figures (.pdf/.png) and rerun logs.
 
 # Environment & IDE
 .env

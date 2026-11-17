@@ -9,8 +9,7 @@ Empirical profiling and hardware-algorithm co-design for running oversized langu
 Clone the repository, create the dedicated Conda environment (`memory-offload-llm`), and install the repository in editable mode (`pip install -e .`) so both CLI scripts and interactive notebooks can import `src` cleanly:
 
 ```bash
-git clone https://github.com/kelvinyuan2004/memory-offload-llm
-git clone https://github.com/kelvinyuan2004/memory-offload-llm
+git clone <YOUR_REPO_URL>
 cd memory-offload-llm
 
 # 1. Create and activate the Python 3.11 environment
@@ -102,7 +101,9 @@ memory-offload-llm/
 │   ├── run_bubble_profiler.py         # [Module A] Exports torch.profiler Chrome trace & H2D stall metrics
 │   ├── run_mixed_precision_bench.py   # [Module A] Pinned vs. Pageable DMA, INT8/INT4 & blocked-gamma bench
 │   ├── run_speculative.py             # [Module B, in progress] Blocked GEMM speculative verification & gamma sweeps
-│   └── plot_figures.py                # Renders publication-ready PDF/PNG figures from results/*.csv
+│   ├── plot_figures.py                # Renders publication-ready PDF/PNG figures from results/*.csv
+│   ├── plot_trace_timeline.py         # Renders the decode-step execution timeline (Fig. 2a) from the profiler trace
+│   └── validate_results.py            # Provenance, physics & consistency checks on results/ before reporting
 ├── notebooks/
 │   └── 01_offload_and_roofline_analysis.ipynb  # Interactive driver notebook for profiling & figures
 ├── data/                              # Pre-tokenized prompt tensors (populated by setup_assets.py)
@@ -130,9 +131,26 @@ python scripts/run_mixed_precision_bench.py --scale full
 
 # 4. Generate publication-ready PDF & PNG figures from logged CSVs
 python scripts/plot_figures.py --scale full
+
+# 5. Render the decode-step execution timeline (CPU host thread vs. GPU stream) from the trace of step 2
+python scripts/plot_trace_timeline.py --scale full --gpu-fraction 0.5
+
+# 6. Check provenance, physical plausibility & cross-run consistency before quoting any number
+python scripts/validate_results.py --scale full
 ```
 
 Every benchmark script also writes `results/<name>_meta.json` recording the exact arguments, library versions, CPU thread count, GPU name, WSL2 status, and prompt sources used for that CSV. Commit these alongside the CSVs.
+
+| Output (in `results/`) | Produced by | Contents |
+| :--- | :--- | :--- |
+| `fig1_offload_scaling_<scale>.pdf/.png` | `plot_figures.py` | Prefill vs. decode latency across GPU residency, with ratios to the pure-CPU baseline |
+| `fig2_mixed_precision_roofline_<scale>.pdf/.png` | `plot_figures.py` | Pinned vs. pageable, FP16/INT8/INT4 step breakdown; verification cost vs. block size gamma |
+| `fig2a_decode_timeline_<scale>.pdf/.png` | `plot_trace_timeline.py` | Execution timeline of one decode step: GPU-resident layers, then offloaded layers, with measured copy share and GPU idle time. Kernels shorter than 0.12 ms are drawn at 0.12 ms so they remain visible. |
+| `trace_<scale>_frac<f>.json` | `run_bubble_profiler.py` | Raw Chrome trace; open in https://ui.perfetto.dev (W/S zoom, A/D pan) |
+
+All figures share one color meaning: **blue = GPU work, orange = PCIe host→GPU copies, aqua = CPU work**.
+
+> **Large files:** the Chrome trace can be tens to hundreds of MB. GitHub rejects files over 100 MB, so check its size before committing; if it is large, keep it out of git (`.gitignore`) or use Git LFS, and commit the figure and CSVs instead.
 
 ### Reproducing the Reported Results
 
@@ -143,14 +161,17 @@ The numbers in the report were collected on the reference testbed below. Absolut
 | GPU | NVIDIA GeForce RTX 4070 (12 GB GDDR6X), PCIe 4.0 x16 |
 | CPU | Intel Core i9-12900K (benchmarks use 8 PyTorch CPU threads) |
 | Host RAM | `<fill in: capacity, DDR4/DDR5, speed>` |
-| OS | Windows + WSL2 (`<fill in: Ubuntu version>`), NVIDIA driver `<fill in>` |
-| Software | Python 3.11, PyTorch 2.6.0+cu124, see `requirements.txt` and `results/*_meta.json` |
+| OS | Windows + WSL2 (kernel 6.18.58.1-microsoft-standard-WSL2, `<fill in: Ubuntu version>`), NVIDIA driver `<fill in>` |
+| Software | Python 3.11, PyTorch 2.6.0+cu124, transformers 5.23.0; see `requirements.txt` and `results/*_meta.json` |
+| Measured links | Pinned host→GPU 19.8 GB/s, pageable 9.0–9.4 GB/s (PCIe 4.0 x16 theoretical: 31.5 GB/s) |
 
-Run order (the sweep depends on the prompts; the other two do not):
+Run order (the sweep depends on the prompts; the other benchmarks do not):
 1. `python scripts/setup_assets.py --scale full`
-2. The four commands above, in order.
+2. The six commands above, in order. Keep the machine idle (no video playback or games): background load measurably lowers transfer bandwidth (~4% in our tests).
 
-Approximate runtimes on the reference testbed: residency sweep ~20 min, bubble profiler ~5 min, mixed-precision benchmark ~5 min (mostly model loading).
+Approximate runtimes on the reference testbed: residency sweep ~20 min, bubble profiler ~5 min, mixed-precision benchmark ~5 min (mostly model loading); figures and validation take seconds.
+
+> **Benchmark pitfall:** host buffers used for transfer benchmarks must hold real data. Untouched pageable buffers (`torch.empty`, never written) inflated pageable bandwidth by ~1.4× in our tests (11.2–11.9 vs. 8.0–8.4 GB/s), most likely because unwritten pages are backed by the OS zero page; pinned bandwidth was unaffected. `benchmark_layer_offload_config()` therefore fills host weights with random data first.
 
 > **Combining Module A and Module B results:** only compare or combine numbers measured **on the same machine**. In particular, the autoregressive (gamma = 0) baseline for speculative-decoding speedups must be measured with the same offloaded model setup and hardware as the speculative runs, using the end-to-end decode ITL from step 1, not the microbenchmark from step 3.
 

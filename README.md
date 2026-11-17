@@ -9,7 +9,7 @@ Empirical profiling and hardware-algorithm co-design for running oversized langu
 Clone the repository, create the dedicated Conda environment (`memory-offload-llm`), and install the repository in editable mode (`pip install -e .`) so both CLI scripts and interactive notebooks can import `src` cleanly:
 
 ```bash
-git clone <YOUR_REPO_URL>
+git clone https://github.com/kelvinyuan2004/memory-offload-llm
 cd memory-offload-llm
 
 # 1. Create and activate the Python 3.11 environment

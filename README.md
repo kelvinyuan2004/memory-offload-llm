@@ -10,6 +10,7 @@ Clone the repository, create the dedicated Conda environment (`memory-offload-ll
 
 ```bash
 git clone https://github.com/kelvinyuan2004/memory-offload-llm
+git clone https://github.com/kelvinyuan2004/memory-offload-llm
 cd memory-offload-llm
 
 # 1. Create and activate the Python 3.11 environment

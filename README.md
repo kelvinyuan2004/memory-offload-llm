@@ -94,16 +94,19 @@ memory-offload-llm/
 │   ├── models.py                      # Deterministic device_map builder, VRAM guard & cached loaders
 │   ├── dataset.py                     # Deterministic prompt dataset builder & domain loader
 │   ├── profiling.py                   # Residency sweep, Perfetto bubble profiler & roofline engines
+│   ├── speculative.py                 # [Module B] Greedy speculative decoding engine, acceptance stats & sweep
 │   └── plotting.py                    # Reusable Matplotlib figure generators (Notebook + PDF/PNG)
 ├── scripts/
 │   ├── setup_assets.py                # One-command model downloader, prompt builder & setup verification
 │   ├── run_offload_sweep.py           # [Module A] GPU residency sweep (0%-75% at full scale) logging TTFT & ITL
 │   ├── run_bubble_profiler.py         # [Module A] Exports torch.profiler Chrome trace & H2D stall metrics
 │   ├── run_mixed_precision_bench.py   # [Module A] Pinned vs. Pageable DMA, INT8/INT4 & blocked-gamma bench
-│   ├── run_speculative.py             # [Module B, in progress] Blocked GEMM speculative verification & gamma sweeps
+│   ├── run_speculative.py             # [Module B] Correctness check (--check) & gamma sweep with same-session baseline
 │   ├── plot_figures.py                # Renders publication-ready PDF/PNG figures from results/*.csv
 │   ├── plot_trace_timeline.py         # Renders the decode-step execution timeline (Fig. 2a) from the profiler trace
 │   └── validate_results.py            # Provenance, physics & consistency checks on results/ before reporting
+├── tests/
+│   └── test_speculative.py            # CPU-only logic test of the speculative engine (tiny random models, no downloads)
 ├── notebooks/
 │   └── 01_offload_and_roofline_analysis.ipynb  # Interactive driver notebook for profiling & figures
 ├── data/                              # Pre-tokenized prompt tensors (populated by setup_assets.py)
@@ -147,6 +150,9 @@ Every benchmark script also writes `results/<name>_meta.json` recording the exac
 | `fig2_mixed_precision_roofline_<scale>.pdf/.png` | `plot_figures.py` | Pinned vs. pageable, FP16/INT8/INT4 step breakdown; verification cost vs. block size gamma |
 | `fig2a_decode_timeline_<scale>.pdf/.png` | `plot_trace_timeline.py` | Execution timeline of one decode step: GPU-resident layers, then offloaded layers, with measured copy share and GPU idle time. Kernels shorter than 0.12 ms are drawn at 0.12 ms so they remain visible. |
 | `trace_<scale>_frac<f>.json` | `run_bubble_profiler.py` | Raw Chrome trace; open in https://ui.perfetto.dev (W/S zoom, A/D pan) |
+| `speculative_sweep_<scale>.csv` | `run_speculative.py` | One row per (domain, gamma); gamma = 0 is the same-session greedy baseline. tau, per-position acceptance `acc_pos_i`, T_draft / T_verify per round, effective ITL, speedup, greedy-match count |
+| `speculative_rounds_<scale>.csv` | `run_speculative.py` | One row per speculative round: k and phase timings, for distributions and figures |
+| `speculative_mismatches_<scale>.json` | `run_speculative.py` | Every output that differed from plain greedy, with both runs' top-2 logits (empty list = all matched) |
 
 All figures share one color meaning: **blue = GPU work, orange = PCIe host→GPU copies, aqua = CPU work**.
 
@@ -173,7 +179,40 @@ Approximate runtimes on the reference testbed: residency sweep ~20 min, bubble p
 
 > **Benchmark pitfall:** host buffers used for transfer benchmarks must hold real data. Untouched pageable buffers (`torch.empty`, never written) inflated pageable bandwidth by ~1.4× in our tests (11.2–11.9 vs. 8.0–8.4 GB/s), most likely because unwritten pages are backed by the OS zero page; pinned bandwidth was unaffected. `benchmark_layer_offload_config()` therefore fills host weights with random data first.
 
-> **Combining Module A and Module B results:** only compare or combine numbers measured **on the same machine**. In particular, the autoregressive (gamma = 0) baseline for speculative-decoding speedups must be measured with the same offloaded model setup and hardware as the speculative runs, using the end-to-end decode ITL from step 1, not the microbenchmark from step 3.
+> **Combining Module A and Module B results:** only compare or combine numbers measured **on the same machine**. In particular, the autoregressive (gamma = 0) baseline for speculative-decoding speedups must be measured with the same offloaded model setup and hardware as the speculative runs. `run_speculative.py` does this automatically: it times plain greedy decoding on every prompt in the same session; never divide by the ITL from step 1 or the microbenchmark from step 3.
+
+### Module B: Speculative Decoding
+
+The draft model (OPT-125m, fully on the GPU) proposes gamma tokens; the offloaded target checks all of them in **one** forward pass over gamma + 1 positions, so one PCIe weight transfer can commit several tokens. Each round commits the k accepted draft tokens plus one token from the target, then crops both KV caches back to the committed length. Output is greedy and must equal plain greedy decoding token for token.
+
+```bash
+# 0. Logic test on a laptop (no GPU, no downloads, seconds)
+python tests/test_speculative.py
+
+# 1. Correctness test (do this first): gamma 1, 4, 16 must equal plain greedy for 64 new tokens on every
+#    prompt of both domains. Writes nothing; exits 1 on any mismatch, printing both runs' top-2 logits.
+python scripts/run_speculative.py --scale proxy --check
+
+# 2. Sweep: greedy baseline (gamma = 0) + gamma 1 2 4 8 16, both domains, 10 prompts, 64 new tokens
+python scripts/run_speculative.py --scale full --gpu-fraction 0.5 --gammas 1 2 4 8 16 --domains wikitext structured
+
+# Optional: also time the pure-CPU target in the same session (adds cpu_itl_ms, speedup_vs_cpu; needs host RAM
+# for the whole model), and tag the outputs so runs at other residencies do not overwrite each other
+python scripts/run_speculative.py --scale full --gpu-fraction 0.75 --cpu-baseline --tag frac075
+```
+
+How the numbers are defined (all from one session):
+* **tau** = mean(k + 1) over all rounds, measured directly: tokens committed per target pass.
+* **acc_pos_i** = share of rounds where draft token i was accepted, given tokens 1 to i - 1 were. Do not plug mean(k / gamma) into a geometric-series formula; that assumes equal acceptance at every position.
+* **T_draft, T_verify, T_other** = mean per-round time of the draft phase, the target verification pass, and accept/commit/cache-rollback bookkeeping, each bracketed by `sync_timer()`. Prefill is excluded for both greedy and speculative runs.
+* **itl_eff_ms** = total round time / total committed tokens; **speedup** = `t_base_ms / itl_eff_ms`, where `t_base_ms` is the greedy ITL measured in the same session.
+* To beat pure CPU, tau must exceed offloaded ITL / CPU ITL before draft cost (on the RTX 4070: 4.0 at 50% residency, 2.0 at 75%). Recompute this on any other machine from its own runs.
+
+Notes:
+* Use `--scale proxy` for development and the correctness test; switch to `--scale full` only after `--check` passes.
+* A rare mismatch can be an FP16 tie: the batched verification pass flips an argmax that one-at-a-time decoding would not. These are flagged `suspected_fp16_tie` (top-1/top-2 logit gap below `--tie-margin`) and kept in the mismatch log.
+* `--ignore-eos` always generates exactly `--max-new-tokens`; by default generation stops at the end-of-sequence token, as greedy does.
+* transformers API drift is handled in `src/speculative.py`: the cache keyword is `past_key_values` up to 5.23 and `cache` from 5.24, and `DynamicCache.crop()` only accepts a negative count (tokens to remove) from 5.24 on.
 
 To explore results interactively in JupyterLab or VS Code:
 

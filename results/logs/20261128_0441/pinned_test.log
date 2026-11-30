@@ -1,0 +1,24 @@
+PASS test_finds_and_pins_offloaded_weights
+PASS test_nothing_offloaded_raises
+Loading weights:   0%|          | 0/389 [00:00<?, ?it/s]Loading weights:  22%|██▏       | 87/389 [00:00<00:00, 835.61it/s]Loading weights:  44%|████▍     | 171/389 [00:00<00:00, 779.35it/s]Warning: You are sending unauthenticated requests to the HF Hub. Please set a HF_TOKEN to enable higher rate limits and faster downloads.
+Loading weights: 100%|██████████| 389/389 [00:00<00:00, 1545.85it/s]
+Some parameters are on the meta device because they were offloaded to the cpu.
+Loading weights:   0%|          | 0/389 [00:00<?, ?it/s]Loading weights:  15%|█▍        | 57/389 [00:00<00:00, 554.38it/s]Loading weights:  40%|███▉      | 154/389 [00:00<00:00, 794.83it/s]Loading weights: 100%|██████████| 389/389 [00:00<00:00, 1558.95it/s]
+Some parameters are on the meta device because they were offloaded to the cpu.
+Traceback (most recent call last):
+  File "/mnt/c/Users/kelvin/Documents/ECE226/memory-offload-llm/tests/test_pinned_offload.py", line 135, in <module>
+    t()
+  File "/mnt/c/Users/kelvin/Documents/ECE226/memory-offload-llm/tests/test_pinned_offload.py", line 118, in test_pinned_matches_pageable_on_gpu
+    model = load_target_model(scale="proxy", gpu_fraction=0.5, pin_offloaded=pinned)
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/mnt/c/Users/kelvin/Documents/ECE226/memory-offload-llm/src/models.py", line 127, in load_target_model
+    stats = pin_offloaded_weights(model)
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/mnt/c/Users/kelvin/Documents/ECE226/memory-offload-llm/src/pinning.py", line 74, in pin_offloaded_weights
+    d[key] = t.pin_memory()
+             ^^^^^^^^^^^^^^
+RuntimeError: CUDA error: out of memory
+CUDA kernel errors might be asynchronously reported at some other API call, so the stacktrace below might be incorrect.
+For debugging consider passing CUDA_LAUNCH_BLOCKING=1
+Compile with `TORCH_USE_CUDA_DSA` to enable device-side assertions.
+

@@ -1,0 +1,47 @@
+Loading weights:   0%|          | 0/516 [00:00<?, ?it/s]Loading weights:   0%|          | 1/516 [00:00<01:19,  6.49it/s]Loading weights:   3%|▎         | 16/516 [00:00<00:06, 75.39it/s]Loading weights:   9%|▉         | 48/516 [00:00<00:02, 172.99it/s]Loading weights:  17%|█▋        | 86/516 [00:00<00:01, 234.38it/s]Loading weights:  23%|██▎       | 119/516 [00:00<00:01, 265.90it/s]Loading weights:  29%|██▉       | 152/516 [00:00<00:01, 285.39it/s]Loading weights:  36%|███▋      | 188/516 [00:00<00:01, 306.89it/s]Loading weights:  44%|████▍     | 226/516 [00:00<00:00, 327.59it/s]Loading weights:  51%|█████     | 262/516 [00:00<00:00, 328.79it/s]Loading weights:  57%|█████▋    | 296/516 [00:01<00:00, 329.79it/s]Loading weights:  65%|██████▌   | 336/516 [00:01<00:00, 348.78it/s]Loading weights:  72%|███████▏  | 374/516 [00:01<00:00, 354.06it/s]Loading weights: 100%|██████████| 516/516 [00:01<00:00, 387.86it/s]
+Some parameters are on the meta device because they were offloaded to the cpu.
+Loading weights:   0%|          | 0/197 [00:00<?, ?it/s]Loading weights: 100%|██████████| 197/197 [00:00<00:00, 40438.40it/s]
+=== Speculative sweep: facebook/opt-6.7b (24/32 layers on GPU, 3221.2 MB spill/step) + facebook/opt-125m on NVIDIA GeForce RTX 4070 | gammas=[1, 2, 4, 8, 16, 32] | 64 new tokens ===
+Warning: You are sending unauthenticated requests to the HF Hub. Please set a HF_TOKEN to enable higher rate limits and faster downloads.
+  [wikitext #0] greedy 443.4 ms/tok | g=1: tau 1.64 | g=2: tau 2.06 | g=4: tau 2.62 | g=8: tau 2.91 | g=16: tau 3.41 | g=32: tau 3.73
+  [wikitext #1] greedy 437.4 ms/tok | g=1: tau 1.57 | g=2: tau 1.94 | g=4: tau 2.29 | g=8: tau 2.46 | g=16: tau 2.46 | g=32: tau 2.46
+  [wikitext #2] greedy 429.8 ms/tok | g=1: tau 1.73 | g=2: tau 2.60 | g=4: tau 3.71 | g=8: tau 4.33 | g=16: tau 5.14 | g=32: tau 5.46
+  [wikitext #3] greedy 440.2 ms/tok | g=1: tau 1.73 | g=2: tau 2.13 | g=4: tau 2.62 | g=8: tau 3.05 | g=16: tau 3.19 | g=32: tau 3.19
+  [wikitext #4] greedy 445.6 ms/tok | g=1: tau 1.66 | g=2: tau 2.06 | g=4: tau 2.44 | g=8: tau 2.79 | g=16: tau 2.79 | g=32: tau 2.79
+  [wikitext #5] greedy 447.8 ms/tok | g=1: tau 1.68 | g=2: tau 1.97 | g=4: tau 2.60 | g=8: tau 2.71 | g=16: tau 2.95 | g=32: tau 2.86 MISMATCH
+      MISMATCH {'index': 58, 'reason': 'token', 'greedy_token': 4532, 'spec_token': 2372, 'greedy_top2': [4532, 15.1328125, 2372, 15.125], 'spec_top2': [4532, 15.1328125, 2372, 15.1328125], 'greedy_margin': 0.00781, 'spec_margin': 0.0, 'suspected_fp16_tie': True, 'domain': 'wikitext', 'gamma': 32, 'prompt_idx': 5}
+  [wikitext #6] greedy 447.1 ms/tok | g=1: tau 1.91 | g=2: tau 2.62 | g=4: tau 3.88 | g=8: tau 5.75 | g=16: tau 8.50 | g=32: tau 12.00
+  [wikitext #7] greedy 445.6 ms/tok | g=1: tau 1.78 | g=2: tau 2.46 | g=4: tau 3.47 | g=8: tau 4.67 | g=16: tau 5.58 | g=32: tau 7.45
+  [wikitext #8] greedy 443.8 ms/tok | g=1: tau 1.68 | g=2: tau 2.17 | g=4: tau 2.75 | g=8: tau 3.30 | g=16: tau 3.30 | g=32: tau 3.30
+  [wikitext #9] greedy 441.7 ms/tok | g=1: tau 1.70 | g=2: tau 2.13 | g=4: tau 2.91 | g=8: tau 3.05 | g=16: tau 3.05 | g=32: tau 3.05
+  [structured #0] greedy 445.1 ms/tok | g=1: tau 1.94 | g=2: tau 2.71 | g=4: tau 4.00 | g=8: tau 6.18 | g=16: tau 8.12 | g=32: tau 11.43
+  [structured #1] greedy 439.5 ms/tok | g=1: tau 1.62 | g=2: tau 2.10 | g=4: tau 2.62 | g=8: tau 2.74 | g=16: tau 3.00 | g=32: tau 3.00
+  [structured #2] greedy 442.0 ms/tok | g=1: tau 1.94 | g=2: tau 2.74 | g=4: tau 4.19 | g=8: tau 6.60 | g=16: tau 9.00 | g=32: tau 13.00
+  [structured #3] greedy 441.1 ms/tok | g=1: tau 1.66 | g=2: tau 2.17 | g=4: tau 2.86 | g=8: tau 3.15 | g=16: tau 3.50 | g=32: tau 3.50
+  [structured #4] greedy 444.3 ms/tok | g=1: tau 1.66 | g=2: tau 2.25 | g=4: tau 3.00 | g=8: tau 3.50 | g=16: tau 3.94 | g=32: tau 4.20
+  [structured #5] greedy 438.2 ms/tok | g=1: tau 1.88 | g=2: tau 2.56 | g=4: tau 4.06 | g=8: tau 6.09 | g=16: tau 8.22 | g=32: tau 10.43
+  [structured #6] greedy 443.2 ms/tok | g=1: tau 1.60 | g=2: tau 2.03 | g=4: tau 2.64 | g=8: tau 2.75 | g=16: tau 3.00 | g=32: tau 3.00
+  [structured #7] greedy 442.9 ms/tok | g=1: tau 1.68 | g=2: tau 2.13 | g=4: tau 2.79 | g=8: tau 3.33 | g=16: tau 3.83 | g=32: tau 4.72
+  [structured #8] greedy 436.2 ms/tok | g=1: tau 1.91 | g=2: tau 2.78 | g=4: tau 4.27 | g=8: tau 6.40 | g=16: tau 8.12 | g=32: tau 9.29
+  [structured #9] greedy 440.8 ms/tok | g=1: tau 1.91 | g=2: tau 2.78 | g=4: tau 4.00 | g=8: tau 5.82 | g=16: tau 8.75 | g=32: tau 12.14
+
+target_placement     domain  gamma    tau  k_mean  t_draft_ms  t_verify_ms  itl_eff_ms  t_base_ms  speedup  prompts_matching_greedy
+       offloaded   wikitext      0 1.0000  0.0000      0.0000     442.2349    442.2349   442.2349   1.0000                       10
+       offloaded   wikitext      1 1.7051  0.7051      4.9999     455.1210    272.6620   442.2349   1.6219                       10
+       offloaded   wikitext      2 2.1911  1.1911      8.6998     460.2301    218.3053   442.2349   2.0258                       10
+       offloaded   wikitext      4 2.8458  1.8458     15.5676     459.7865    171.4768   442.2349   2.5790                       10
+       offloaded   wikitext      8 3.2871  2.2871     30.6032     461.2098    157.8953   442.2349   2.8008                       10
+       offloaded   wikitext     16 3.5526  2.5526     59.9529     463.1162    157.9266   442.2349   2.8003                       10
+       offloaded   wikitext     32 3.7968  2.7968    118.4296     467.1993    174.0059   442.2349   2.5415                        9
+       offloaded structured      0 1.0000  0.0000      0.0000     441.3243    441.3243   441.3243   1.0000                       10
+       offloaded structured      1 1.7688  0.7688      5.1252     455.4885    262.7030   441.3243   1.6799                       10
+       offloaded structured      2 2.3895  1.3895      8.6794     457.7480    197.8613   441.3243   2.2305                       10
+       offloaded structured      4 3.3128  2.3128     16.5250     460.2785    147.7459   441.3243   2.9870                       10
+       offloaded structured      8 4.1132  3.1132     31.7030     460.1850    124.2862   441.3243   3.5509                       10
+       offloaded structured     16 4.8963  3.8963     63.0667     462.3301    112.7084   441.3243   3.9156                       10
+       offloaded structured     32 5.6328  4.6328    121.0958     470.9299    120.4063   441.3243   3.6653                       10
+
+Correctness: 119/120 (domain, gamma, prompt) runs equal plain greedy.
+  MISMATCH {'index': 58, 'reason': 'token', 'greedy_token': 4532, 'spec_token': 2372, 'greedy_top2': [4532, 15.1328125, 2372, 15.125], 'spec_top2': [4532, 15.1328125, 2372, 15.1328125], 'greedy_margin': 0.00781, 'spec_margin': 0.0, 'suspected_fp16_tie': True, 'domain': 'wikitext', 'gamma': 32, 'prompt_idx': 5}
+[results] Wrote speculative_sweep_full_frac075.csv, speculative_rounds_full_frac075.csv, speculative_mismatches_full_frac075.json
+[meta] Wrote /mnt/c/Users/kelvin/Documents/ECE226/memory-offload-llm/results/speculative_sweep_full_frac075_meta.json

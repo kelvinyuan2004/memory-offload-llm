@@ -1,0 +1,24 @@
+[2026-11-29 03:22:13] START setup_large: python scripts/setup_assets.py --scale large
+[2026-11-29 03:26:22] OK    setup_large
+[2026-11-29 03:26:22] SETUP DONE (OPT-13B downloaded and loads). Safe to leave.
+[2026-11-29 03:26:22] START a_sweep: python scripts/run_offload_sweep.py --scale large --fractions 0.0 0.25 0.5 0.75 --num-prompts 10 --decode-steps 16
+[2026-11-29 04:16:57] OK    a_sweep
+[2026-11-29 04:16:57] START a_profiler: python scripts/run_bubble_profiler.py --scale large --gpu-fraction 0.5 --steps 3
+[2026-11-29 04:20:09] OK    a_profiler
+[2026-11-29 04:20:09] START e4_frac050: python scripts/run_speculative.py --scale large --gpu-fraction 0.5 --gammas 2 4 8 16 --cpu-baseline
+[2026-11-29 07:15:20] OK    e4_frac050
+[2026-11-29 07:15:20] START e5_frac050: python scripts/run_speculative.py --scale large --gpu-fraction 0.5 --gammas 2 4 8 16 --pinned --pageable-baseline
+[2026-11-29 10:09:03] OK    e5_frac050
+[2026-11-29 10:09:03] START e2_sweep: python scripts/run_offload_sweep.py --scale large --fractions 0.75 0.5 0.25 --host-memory pageable pinned
+[2026-11-29 11:14:46] OK    e2_sweep
+[2026-11-29 11:14:46] START e2_profiler: python scripts/run_bubble_profiler.py --scale large --gpu-fraction 0.5 --host-memory pageable pinned
+[2026-11-29 11:22:01] OK    e2_profiler
+[2026-11-29 11:22:01] START e6_overhead: python scripts/analyze_host_overhead.py results/trace_large_frac0.5.json results/trace_large_frac0.5_pageable.json results/trace_large_frac0.5_pinned.json --out results/host_overhead_large_pod.csv
+[2026-11-29 11:22:04] OK    e6_overhead
+[2026-11-29 11:22:04] START a_mixed: python scripts/run_mixed_precision_bench.py --scale large
+[2026-11-29 11:22:35] OK    a_mixed
+[2026-11-29 11:22:35] START e4_frac075: python scripts/run_speculative.py --scale large --gpu-fraction 0.75 --gammas 2 4 8 16
+[2026-11-29 12:28:24] OK    e4_frac075
+[2026-11-29 12:28:24] START addon_67b: python scripts/run_speculative.py --scale full --gpu-fraction 0.5 --gammas 4 8 16 --tag pageable
+[2026-11-29 13:38:03] OK    addon_67b
+[2026-11-29 13:38:03] ALL DONE

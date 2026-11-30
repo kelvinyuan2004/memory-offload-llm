@@ -1,0 +1,80 @@
+Warning: You are sending unauthenticated requests to the HF Hub. Please set a HF_TOKEN to enable higher rate limits and faster downloads.
+Loading weights:   0%|          | 0/644 [00:00<?, ?it/s]Loading weights:   0%|          | 1/644 [00:00<01:07,  9.58it/s]Loading weights:   0%|          | 2/644 [00:02<15:11,  1.42s/it]Loading weights:   1%|          | 4/644 [00:03<07:56,  1.34it/s]Loading weights:   1%|          | 6/644 [00:04<08:11,  1.30it/s]Loading weights:   1%|          | 8/644 [00:06<08:35,  1.23it/s]Loading weights:   2%|▏         | 11/644 [00:06<04:46,  2.21it/s]Loading weights:   2%|▏         | 13/644 [00:07<04:13,  2.49it/s]Loading weights:   2%|▏         | 14/644 [00:07<03:41,  2.84it/s]Loading weights:   2%|▏         | 16/644 [00:07<03:13,  3.25it/s]Loading weights:   3%|▎         | 18/644 [00:08<03:20,  3.12it/s]Loading weights:   3%|▎         | 22/644 [00:09<03:20,  3.10it/s]Loading weights:   4%|▎         | 24/644 [00:12<05:56,  1.74it/s]Loading weights:   4%|▍         | 28/644 [00:12<03:50,  2.67it/s]Loading weights:   5%|▍         | 30/644 [00:13<03:33,  2.88it/s]Loading weights:   5%|▍         | 31/644 [00:13<03:12,  3.18it/s]Loading weights:   5%|▍         | 32/644 [00:13<03:02,  3.35it/s]Loading weights:   5%|▌         | 34/644 [00:14<02:45,  3.68it/s]Loading weights:   6%|▌         | 38/644 [00:14<02:06,  4.79it/s]Loading weights:   6%|▌         | 40/644 [00:15<02:15,  4.46it/s]Loading weights:   7%|▋         | 44/644 [00:15<01:25,  7.00it/s]Loading weights:   7%|▋         | 46/644 [00:15<01:14,  8.05it/s]Loading weights:   7%|▋         | 48/644 [00:15<01:04,  9.30it/s]Loading weights:   8%|▊         | 50/644 [00:15<00:55, 10.65it/s]Loading weights:   8%|▊         | 54/644 [00:16<01:04,  9.14it/s]Loading weights:   9%|▊         | 56/644 [00:16<01:34,  6.24it/s]Loading weights:   9%|▉         | 58/644 [00:16<01:18,  7.46it/s]Loading weights:  10%|▉         | 62/644 [00:17<01:08,  8.50it/s]Loading weights:  10%|▉         | 64/644 [00:17<00:59,  9.68it/s]Loading weights:  10%|█         | 66/644 [00:17<00:52, 10.94it/s]Loading weights:  11%|█         | 68/644 [00:17<00:47, 12.16it/s]Loading weights:  11%|█         | 70/644 [00:18<01:17,  7.41it/s]Loading weights:  11%|█         | 72/644 [00:19<02:37,  3.63it/s]Loading weights:  12%|█▏        | 76/644 [00:19<01:34,  6.03it/s]Loading weights:  12%|█▏        | 78/644 [00:19<01:19,  7.16it/s]Loading weights:  12%|█▏        | 80/644 [00:19<01:07,  8.42it/s]Loading weights:  13%|█▎        | 82/644 [00:19<00:57,  9.80it/s]Loading weights:  13%|█▎        | 86/644 [00:20<01:27,  6.34it/s]Loading weights:  14%|█▎        | 88/644 [00:21<01:53,  4.91it/s]Loading weights:  14%|█▍        | 92/644 [00:21<01:13,  7.53it/s]Loading weights:  15%|█▍        | 94/644 [00:21<01:14,  7.41it/s]Loading weights:  15%|█▍        | 96/644 [00:22<01:03,  8.64it/s]Loading weights:  15%|█▌        | 98/644 [00:22<00:54,  9.98it/s]Loading weights:  16%|█▌        | 100/644 [00:22<00:48, 11.30it/s]Loading weights:  16%|█▌        | 102/644 [00:23<02:30,  3.60it/s]Loading weights:  16%|█▌        | 104/644 [00:24<02:27,  3.66it/s]Loading weights:  16%|█▋        | 105/644 [00:24<02:12,  4.08it/s]Loading weights:  17%|█▋        | 108/644 [00:25<02:09,  4.14it/s]Loading weights:  17%|█▋        | 110/644 [00:25<01:56,  4.58it/s]Loading weights:  17%|█▋        | 112/644 [00:25<01:32,  5.77it/s]Loading weights:  18%|█▊        | 117/644 [00:25<00:51, 10.33it/s]Loading weights:  19%|█▊        | 120/644 [00:28<02:53,  3.02it/s]Loading weights:  19%|█▉        | 124/644 [00:28<01:54,  4.54it/s]Loading weights:  20%|█▉        | 127/644 [00:28<01:28,  5.84it/s]Loading weights:  20%|██        | 130/644 [00:28<01:14,  6.93it/s]Loading weights:  21%|██        | 134/644 [00:29<01:26,  5.93it/s]Loading weights:  21%|██        | 136/644 [00:30<01:33,  5.43it/s]Loading weights:  22%|██▏       | 140/644 [00:30<01:05,  7.73it/s]Loading weights:  22%|██▏       | 142/644 [00:30<00:57,  8.78it/s]Loading weights:  22%|██▏       | 144/644 [00:30<00:51,  9.76it/s]Loading weights:  23%|██▎       | 150/644 [00:31<01:03,  7.74it/s]Loading weights:  24%|██▎       | 152/644 [00:32<01:25,  5.78it/s]Loading weights:  24%|██▍       | 155/644 [00:32<01:07,  7.25it/s]Loading weights:  25%|██▍       | 158/644 [00:32<00:53,  9.08it/s]Loading weights:  25%|██▍       | 160/644 [00:32<00:48,  9.92it/s]Loading weights:  25%|██▌       | 162/644 [00:32<00:44, 10.83it/s]Loading weights:  26%|██▌       | 166/644 [00:34<01:37,  4.92it/s]Loading weights:  26%|██▌       | 168/644 [00:35<02:17,  3.47it/s]Loading weights:  27%|██▋       | 171/644 [00:35<01:37,  4.85it/s]Loading weights:  27%|██▋       | 174/644 [00:35<01:21,  5.76it/s]Loading weights:  28%|██▊       | 178/644 [00:35<00:57,  8.16it/s]Loading weights:  28%|██▊       | 180/644 [00:37<01:50,  4.20it/s]Loading weights:  28%|██▊       | 183/644 [00:37<01:48,  4.26it/s]Loading weights:  29%|██▉       | 189/644 [00:38<01:00,  7.58it/s]Loading weights:  30%|██▉       | 192/644 [00:38<00:51,  8.83it/s]Loading weights:  31%|███       | 197/644 [00:38<00:47,  9.45it/s]Loading weights:  31%|███       | 199/644 [00:39<01:14,  5.99it/s]Loading weights:  31%|███       | 201/644 [00:40<01:31,  4.86it/s]Loading weights:  32%|███▏      | 205/644 [00:40<01:01,  7.16it/s]Loading weights:  32%|███▏      | 207/644 [00:40<01:06,  6.60it/s]Loading weights:  33%|███▎      | 210/644 [00:40<00:52,  8.20it/s]Loading weights:  33%|███▎      | 214/644 [00:41<01:10,  6.11it/s]Loading weights:  34%|███▎      | 216/644 [00:42<01:25,  5.02it/s]Loading weights:  34%|███▍      | 222/644 [00:42<00:51,  8.23it/s]Loading weights:  35%|███▌      | 226/644 [00:42<00:40, 10.38it/s]Loading weights:  36%|███▌      | 230/644 [00:44<01:20,  5.16it/s]Loading weights:  36%|███▌      | 232/644 [00:45<01:40,  4.09it/s]Loading weights:  37%|███▋      | 238/644 [00:45<01:00,  6.73it/s]Loading weights:  38%|███▊      | 242/644 [00:45<00:46,  8.68it/s]Loading weights:  38%|███▊      | 245/644 [00:46<01:02,  6.39it/s]Loading weights:  38%|███▊      | 247/644 [00:46<00:54,  7.28it/s]Loading weights:  39%|███▊      | 249/644 [00:47<01:16,  5.15it/s]Loading weights:  39%|███▉      | 251/644 [00:48<01:36,  4.08it/s]Loading weights:  39%|███▉      | 254/644 [00:48<01:19,  4.91it/s]Loading weights:  40%|███▉      | 256/644 [00:49<01:22,  4.72it/s]Loading weights:  40%|████      | 258/644 [00:49<01:36,  4.01it/s]Loading weights:  40%|████      | 260/644 [00:50<01:16,  5.01it/s]Loading weights:  41%|████      | 262/644 [00:51<01:49,  3.50it/s]Loading weights:  41%|████      | 264/644 [00:51<01:40,  3.76it/s]Loading weights:  42%|████▏     | 268/644 [00:51<01:11,  5.24it/s]Loading weights:  42%|████▏     | 270/644 [00:52<01:20,  4.62it/s]Loading weights:  43%|████▎     | 274/644 [00:53<01:09,  5.30it/s]Loading weights:  43%|████▎     | 278/644 [00:53<00:57,  6.32it/s]Loading weights:  43%|████▎     | 280/644 [00:54<01:11,  5.08it/s]Loading weights:  44%|████▍     | 286/644 [00:55<01:10,  5.06it/s]Loading weights:  45%|████▌     | 290/644 [00:55<00:52,  6.75it/s]Loading weights:  46%|████▌     | 294/644 [00:56<00:56,  6.15it/s]Loading weights:  46%|████▌     | 296/644 [00:56<00:57,  6.04it/s]Loading weights:  47%|████▋     | 302/644 [00:57<00:40,  8.45it/s]Loading weights:  48%|████▊     | 306/644 [00:57<00:31, 10.59it/s]Loading weights:  48%|████▊     | 310/644 [00:57<00:36,  9.27it/s]Loading weights:  48%|████▊     | 312/644 [00:58<00:44,  7.49it/s]Loading weights:  49%|████▉     | 318/644 [00:58<00:28, 11.50it/s]Loading weights:  50%|█████     | 322/644 [00:58<00:22, 14.11it/s]Loading weights: 100%|██████████| 644/644 [00:58<00:00, 10.99it/s]
+Some parameters are on the meta device because they were offloaded to the cpu.
+Loading weights:   0%|          | 0/197 [00:00<?, ?it/s]Loading weights: 100%|██████████| 197/197 [00:00<00:00, 8157.95it/s]
+=== Speculative sweep: facebook/opt-13b (20/40 layers on GPU, 12583.0 MB spill/step) + facebook/opt-125m on NVIDIA GeForce RTX 4090 | gammas=[2, 4, 8, 16] | 64 new tokens ===
+  [wikitext #0] greedy 2721.8 ms/tok | g=2: tau 2.25 | g=4: tau 3.15 | g=8: tau 3.71 | g=16: tau 4.50
+  [wikitext #1] greedy 2540.8 ms/tok | g=2: tau 1.85 | g=4: tau 2.03 | g=8: tau 2.03 | g=16: tau 2.03
+  [wikitext #2] greedy 2751.8 ms/tok | g=2: tau 1.97 | g=4: tau 2.54 | g=8: tau 2.91 | g=16: tau 3.19
+  [wikitext #3] greedy 2492.2 ms/tok | g=2: tau 2.10 | g=4: tau 2.48 | g=8: tau 2.83 | g=16: tau 2.91
+  [wikitext #4] greedy 2499.0 ms/tok | g=2: tau 2.17 | g=4: tau 2.79 | g=8: tau 3.29 | g=16: tau 3.45
+  [wikitext #5] greedy 2473.1 ms/tok | g=2: tau 2.42 | g=4: tau 3.10 | g=8: tau 4.06 | g=16: tau 4.12
+  [wikitext #6] greedy 2497.9 ms/tok | g=2: tau 2.74 | g=4: tau 4.40 | g=8: tau 6.90 | g=16: tau 11.33
+  [wikitext #7] greedy 2474.2 ms/tok | g=2: tau 1.62 | g=4: tau 1.75 | g=8: tau 1.80 | g=16: tau 1.80
+  [wikitext #8] greedy 2463.8 ms/tok | g=2: tau 2.33 | g=4: tau 3.00 | g=8: tau 3.50 | g=16: tau 3.71
+  [wikitext #9] greedy 2389.2 ms/tok | g=2: tau 2.46 | g=4: tau 2.87 | g=8: tau 3.50 | g=16: tau 4.22
+  [structured #0] greedy 2431.9 ms/tok | g=2: tau 2.25 | g=4: tau 3.00 | g=8: tau 3.71 | g=16: tau 4.20
+  [structured #1] greedy 2802.8 ms/tok | g=2: tau 2.06 | g=4: tau 2.56 | g=8: tau 2.91 | g=16: tau 3.05
+  [structured #2] greedy 2291.9 ms/tok | g=2: tau 2.10 | g=4: tau 2.95 | g=8: tau 3.42 | g=16: tau 3.42
+  [structured #3] greedy 2290.3 ms/tok | g=2: tau 2.10 | g=4: tau 2.62 | g=8: tau 3.15 | g=16: tau 3.32
+  [structured #4] greedy 2301.5 ms/tok | g=2: tau 2.83 | g=4: tau 4.64 | g=8: tau 7.56 | g=16: tau 12.17
+  [structured #5] greedy 2257.6 ms/tok | g=2: tau 2.56 | g=4: tau 4.50 | g=8: tau 6.09 | g=16: tau 8.33
+  [structured #6] greedy 2365.3 ms/tok | g=2: tau 2.13 | g=4: tau 2.56 | g=8: tau 2.91 | g=16: tau 3.05
+  [structured #7] greedy 2374.5 ms/tok | g=2: tau 2.91 | g=4: tau 4.71 | g=8: tau 8.00 | g=16: tau 4.57 MISMATCH
+      MISMATCH {'index': 1, 'reason': 'token', 'greedy_token': 50118, 'spec_token': 2652, 'greedy_top2': [50118, 16.765625, 2652, 16.75], 'spec_top2': [50118, 16.765625, 2652, 16.765625], 'greedy_margin': 0.01562, 'spec_margin': 0.0, 'suspected_fp16_tie': True, 'domain': 'structured', 'gamma': 16, 'prompt_idx': 7}
+  [structured #8] greedy 2150.2 ms/tok | g=2: tau 2.41 | g=4: tau 3.00 | g=8: tau 4.00 | g=16: tau 4.69
+  [structured #9] greedy 2195.2 ms/tok | g=2: tau 2.13 | g=4: tau 3.05 | g=8: tau 3.37 | g=16: tau 3.94
+
+target_placement     domain  gamma    tau  k_mean  t_draft_ms  t_verify_ms  itl_eff_ms  t_base_ms  speedup  prompts_matching_greedy
+       offloaded   wikitext      0 1.0000  0.0000      0.0000    2530.3703   2530.3703  2530.3703   1.0000                       10
+       offloaded   wikitext      2 2.1453  1.1453     17.3392    2595.6138   1228.0373  2530.3703   2.0605                       10
+       offloaded   wikitext      4 2.6598  1.6598     31.3845    2501.8668    981.4925  2530.3703   2.5781                       10
+       offloaded   wikitext      8 3.0744  2.0744     60.9751    2484.5290    869.0574  2530.3703   2.9116                       10
+       offloaded   wikitext     16 3.3134  2.3134    121.2088    2509.2351    839.5990  2530.3703   3.0138                       10
+       offloaded structured      0 1.0000  0.0000      0.0000    2346.1286   2346.1286  2346.1286   1.0000                       10
+       offloaded structured      2 2.3152  1.3152     16.9308    2280.5508   1006.7919  2346.1286   2.3303                       10
+       offloaded structured      4 3.1823  2.1823     31.6396    2329.5417    761.0764  2346.1286   3.0826                       10
+       offloaded structured      8 3.9634  2.9634     63.5645    2502.8946    668.3817  2346.1286   3.5102                       10
+       offloaded structured     16 4.2848  3.2848    122.8609    2387.6288    629.8939  2346.1286   3.7246                        9
+
+Correctness: 79/80 (domain, gamma, prompt) runs equal plain greedy.
+  MISMATCH {'index': 1, 'reason': 'token', 'greedy_token': 50118, 'spec_token': 2652, 'greedy_top2': [50118, 16.765625, 2652, 16.75], 'spec_top2': [50118, 16.765625, 2652, 16.765625], 'greedy_margin': 0.01562, 'spec_margin': 0.0, 'suspected_fp16_tie': True, 'domain': 'structured', 'gamma': 16, 'prompt_idx': 7}
+[results] Wrote speculative_sweep_large_frac050.csv, speculative_rounds_large_frac050.csv, speculative_mismatches_large_frac050.json
+[meta] Wrote /workspace/memory-offload-llm/results/speculative_sweep_large_frac050_meta.json
+=== Same-session pure-CPU greedy baseline (gpu_fraction = 0) ===
+Loading weights:   0%|          | 0/644 [00:00<?, ?it/s]Loading weights: 100%|██████████| 644/644 [00:00<00:00, 20617.60it/s]
+  [wikitext #0] greedy 827.5 ms/tok
+  [wikitext #1] greedy 730.4 ms/tok
+  [wikitext #2] greedy 799.5 ms/tok
+  [wikitext #3] greedy 741.9 ms/tok
+  [wikitext #4] greedy 906.2 ms/tok
+  [wikitext #5] greedy 846.1 ms/tok
+  [wikitext #6] greedy 908.7 ms/tok
+  [wikitext #7] greedy 786.4 ms/tok
+  [wikitext #8] greedy 811.8 ms/tok
+  [wikitext #9] greedy 785.4 ms/tok
+  [structured #0] greedy 739.4 ms/tok
+  [structured #1] greedy 797.6 ms/tok
+  [structured #2] greedy 698.5 ms/tok
+  [structured #3] greedy 946.4 ms/tok
+  [structured #4] greedy 946.0 ms/tok
+  [structured #5] greedy 849.7 ms/tok
+  [structured #6] greedy 903.4 ms/tok
+  [structured #7] greedy 899.8 ms/tok
+  [structured #8] greedy 975.4 ms/tok
+  [structured #9] greedy 876.4 ms/tok
+
+target_placement     domain  gamma  itl_eff_ms  cpu_itl_ms  speedup_vs_cpu
+       offloaded   wikitext      0   2530.3703    814.3783          0.3218
+       offloaded   wikitext      2   1228.0373    814.3783          0.6632
+       offloaded   wikitext      4    981.4925    814.3783          0.8297
+       offloaded   wikitext      8    869.0574    814.3783          0.9371
+       offloaded   wikitext     16    839.5990    814.3783          0.9700
+       offloaded structured      0   2346.1286    863.2544          0.3679
+       offloaded structured      2   1006.7919    863.2544          0.8574
+       offloaded structured      4    761.0764    863.2544          1.1343
+       offloaded structured      8    668.3817    863.2544          1.2916
+       offloaded structured     16    629.8939    863.2544          1.3705
+             cpu   wikitext      0    814.3783    814.3783          1.0000
+             cpu structured      0    863.2544    863.2544          1.0000
+[results] Added the same-session pure-CPU baseline to speculative_sweep_large_frac050.csv

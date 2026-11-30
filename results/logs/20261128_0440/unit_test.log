@@ -1,0 +1,4 @@
+Traceback (most recent call last):
+  File "/mnt/c/Users/kelvin/Documents/ECE226/memory-offload-llm/tests/test_speculative.py", line 18, in <module>
+    from transformers import OPTConfig, OPTForCausalLM
+ModuleNotFoundError: No module named 'transformers'

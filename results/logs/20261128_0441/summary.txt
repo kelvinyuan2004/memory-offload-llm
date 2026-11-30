@@ -1,0 +1,14 @@
+[2026-11-28 04:41:12] START unit_test: python tests/test_speculative.py
+[2026-11-28 04:41:24] OK    unit_test
+[2026-11-28 04:41:24] START proxy_check: python scripts/run_speculative.py --scale proxy --check
+[2026-11-28 04:52:09] OK    proxy_check
+[2026-11-28 04:52:09] START pinned_test: python tests/test_pinned_offload.py
+[2026-11-28 04:52:22] FAIL  pinned_test (exit 1, see results/logs/20261128_0441/pinned_test.log)
+[2026-11-28 04:52:22] GATES DONE (pinned offload works: 0). Safe to detach.
+[2026-11-28 04:52:22] START e4_frac050: python scripts/run_speculative.py --scale full --gpu-fraction 0.5 --gammas 1 2 4 8 16 32 --cpu-baseline
+[2026-11-28 06:04:39] OK    e4_frac050
+[2026-11-28 06:04:39] START e4_frac075: python scripts/run_speculative.py --scale full --gpu-fraction 0.75 --gammas 1 2 4 8 16 32
+[2026-11-28 06:37:40] OK    e4_frac075
+[2026-11-28 06:37:40] START e6_overhead: python scripts/analyze_host_overhead.py results/trace_full_frac0.5.json --out results/host_overhead_full.csv
+[2026-11-28 06:37:40] OK    e6_overhead
+[2026-11-28 06:37:40] ALL DONE

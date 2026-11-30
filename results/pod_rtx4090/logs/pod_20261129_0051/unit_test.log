@@ -1,0 +1,7 @@
+PASS test_identical_draft_accepts_everything
+PASS test_noisy_draft_partial_acceptance
+PASS test_unrelated_draft
+PASS test_eos_stopping_matches_greedy
+PASS test_useful_tokens_match_output
+PASS test_acceptance_stats
+All 6 tests passed.

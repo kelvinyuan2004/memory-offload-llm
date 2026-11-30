@@ -1,0 +1,2 @@
+scale,gpu_fraction,pcie_spill_mb,wall_step_ms,profiled_wall_step_ms,pcie_h2d_ms,h2d_calls_per_step,gpu_compute_ms,other_copy_ms,unattributed_host_ms,pcie_share_of_cuda_pct,sm_idle_bubble_pct,effective_pcie_gbps,host_memory,pinned_mb
+large,0.5,12583.0,3247.44,3353.17,3105.54,320.0,28.76,0.0,113.15,99.08,99.11,4.05,pageable,0.0

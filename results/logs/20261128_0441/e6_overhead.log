@@ -1,0 +1,18 @@
+
+=== trace_full_frac0.5.json (per decode step, 3 steps) ===
+  span_ms_per_step             943.99
+  gpu_busy_ms_per_step         715.86
+  gpu_idle_ms_per_step         228.14
+  h2d_device_ms_per_step       686.02
+  kernel_ms_per_step           29.83
+  copy_api_host_ms_per_step    741.62
+  copy_api_calls_per_step      256.0
+  sync_ms_per_step             31.66
+  alloc_free_ms_per_step       61.5
+  alloc_free_calls_per_step    224.0
+  launch_ms_per_step           5.54
+  launch_calls_per_step        525.0
+  all_api_ms_per_step          840.69
+  top API calls: cudaMemcpyAsync x256 = 741.6 ms; cudaMalloc x112 = 38.6 ms; cudaStreamSynchronize x256 = 30.3 ms; cudaFree x112 = 22.9 ms; cudaLaunchKernel x525 = 5.5 ms; cudaDeviceSynchronize x2 = 1.4 ms; cudaStreamIsCapturing x144 = 0.2 ms; cudaFuncSetAttribute x32 = 0.1 ms
+
+[results] Wrote results/host_overhead_full.csv

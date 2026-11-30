@@ -1,0 +1,26 @@
+[
+  {
+    "index": 58,
+    "reason": "token",
+    "greedy_token": 4532,
+    "spec_token": 2372,
+    "greedy_top2": [
+      4532,
+      15.1328125,
+      2372,
+      15.125
+    ],
+    "spec_top2": [
+      4532,
+      15.1328125,
+      2372,
+      15.1328125
+    ],
+    "greedy_margin": 0.00781,
+    "spec_margin": 0.0,
+    "suspected_fp16_tie": true,
+    "domain": "wikitext",
+    "gamma": 32,
+    "prompt_idx": 5
+  }
+]

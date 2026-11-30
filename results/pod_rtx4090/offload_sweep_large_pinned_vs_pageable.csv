@@ -1,0 +1,7 @@
+scale,target_id,total_layers,gpu_layers,cpu_layers,actual_gpu_fraction,gpu_layer_mb,pcie_spill_mb_per_step,gpu_fraction,num_prompts,decode_steps,ttft_ms,ttft_std_ms,itl_ms,itl_std_ms,tokens_per_sec,host_memory,pinned_mb
+large,facebook/opt-13b,40,30,10,0.75,18874.5,6291.5,0.75,10,16,1536.31,36.12,1530.44,23.35,0.65,pageable,0.0
+large,facebook/opt-13b,40,30,10,0.75,18874.5,6291.5,0.75,10,16,917.34,13.06,911.51,2.98,1.1,pinned,6292.79
+large,facebook/opt-13b,40,20,20,0.5,12583.0,12583.0,0.5,10,16,3490.97,1033.36,3161.24,61.74,0.32,pageable,0.0
+large,facebook/opt-13b,40,20,20,0.5,12583.0,12583.0,0.5,10,16,1780.76,5.19,1766.44,3.77,0.57,pinned,12585.57
+large,facebook/opt-13b,40,10,30,0.25,6291.5,18874.5,0.25,10,16,4976.53,492.32,4933.6,77.46,0.2,pageable,0.0
+large,facebook/opt-13b,40,10,30,0.25,6291.5,18874.5,0.25,10,16,2730.6,13.55,2718.43,9.25,0.37,pinned,18878.36

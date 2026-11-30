@@ -1,0 +1,50 @@
+
+=== trace_large_frac0.5.json (per decode step, 3 steps) ===
+  span_ms_per_step             2985.29
+  gpu_busy_ms_per_step         2729.35
+  gpu_idle_ms_per_step         255.94
+  h2d_device_ms_per_step       2700.6
+  kernel_ms_per_step           28.75
+  copy_api_host_ms_per_step    2734.35
+  copy_api_calls_per_step      320.0
+  sync_ms_per_step             16.43
+  alloc_free_ms_per_step       40.47
+  alloc_free_calls_per_step    80.0
+  launch_ms_per_step           10.53
+  launch_calls_per_step        653.0
+  all_api_ms_per_step          2802.08
+  top API calls: cudaMemcpyAsync x320 = 2734.3 ms; cudaFree x40 = 23.6 ms; cudaMalloc x40 = 16.9 ms; cudaStreamSynchronize x320 = 16.3 ms; cudaLaunchKernel x653 = 10.5 ms; cudaStreamIsCapturing x80 = 0.2 ms; cudaDeviceSynchronize x2 = 0.1 ms; cudaFuncSetAttribute x40 = 0.1 ms
+
+=== trace_large_frac0.5_pageable.json (per decode step, 3 steps) ===
+  span_ms_per_step             3353.22
+  gpu_busy_ms_per_step         3134.29
+  gpu_idle_ms_per_step         218.93
+  h2d_device_ms_per_step       3105.54
+  kernel_ms_per_step           28.76
+  copy_api_host_ms_per_step    3136.34
+  copy_api_calls_per_step      320.0
+  sync_ms_per_step             18.9
+  alloc_free_ms_per_step       31.27
+  alloc_free_calls_per_step    80.0
+  launch_ms_per_step           10.05
+  launch_calls_per_step        653.0
+  all_api_ms_per_step          3196.83
+  top API calls: cudaMemcpyAsync x320 = 3136.3 ms; cudaStreamSynchronize x320 = 18.8 ms; cudaMalloc x40 = 16.9 ms; cudaFree x40 = 14.4 ms; cudaLaunchKernel x653 = 10.0 ms; cudaStreamIsCapturing x80 = 0.2 ms; cudaDeviceSynchronize x2 = 0.1 ms; cudaFuncSetAttribute x40 = 0.1 ms
+
+=== trace_large_frac0.5_pinned.json (per decode step, 3 steps) ===
+  span_ms_per_step             1984.76
+  gpu_busy_ms_per_step         1647.99
+  gpu_idle_ms_per_step         336.77
+  h2d_device_ms_per_step       1619.21
+  kernel_ms_per_step           28.79
+  copy_api_host_ms_per_step    6.33
+  copy_api_calls_per_step      320.0
+  sync_ms_per_step             1640.91
+  alloc_free_ms_per_step       167.86
+  alloc_free_calls_per_step    80.0
+  launch_ms_per_step           11.14
+  launch_calls_per_step        653.0
+  all_api_ms_per_step          1826.53
+  top API calls: cudaStreamSynchronize x320 = 1640.8 ms; cudaFree x40 = 145.9 ms; cudaMalloc x40 = 22.0 ms; cudaLaunchKernel x653 = 11.1 ms; cudaMemcpyAsync x320 = 6.3 ms; cudaStreamIsCapturing x80 = 0.2 ms; cudaFuncSetAttribute x40 = 0.1 ms; cudaDeviceSynchronize x2 = 0.1 ms
+
+[results] Wrote results/host_overhead_large_pod.csv

@@ -1,0 +1,14 @@
+[2026-11-29 00:51:08] START unit_test: python tests/test_speculative.py
+[2026-11-29 00:52:26] OK    unit_test
+[2026-11-29 00:52:26] START pinned_test: python tests/test_pinned_offload.py
+[2026-11-29 00:54:23] OK    pinned_test
+[2026-11-29 00:54:23] GATES DONE. Safe to detach.
+[2026-11-29 00:54:23] START e2_sweep: python scripts/run_offload_sweep.py --scale full --fractions 0.75 0.5 0.25 --host-memory pageable pinned
+[2026-11-29 01:29:30] OK    e2_sweep
+[2026-11-29 01:29:30] START e2_profiler: python scripts/run_bubble_profiler.py --scale full --gpu-fraction 0.5 --host-memory pageable pinned
+[2026-11-29 01:32:46] OK    e2_profiler
+[2026-11-29 01:32:46] START e5_frac050: python scripts/run_speculative.py --scale full --gpu-fraction 0.5 --gammas 1 2 4 8 16 32 --pinned --pageable-baseline
+[2026-11-29 03:16:08] OK    e5_frac050
+[2026-11-29 03:16:08] START e6_overhead: python scripts/analyze_host_overhead.py results/trace_full_frac0.5_pageable.json results/trace_full_frac0.5_pinned.json --out results/host_overhead_full_pod.csv
+[2026-11-29 03:16:09] OK    e6_overhead
+[2026-11-29 03:16:09] ALL DONE

@@ -1,0 +1,88 @@
+Loading weights:   0%|          | 0/516 [00:00<?, ?it/s]Loading weights:   0%|          | 2/516 [00:00<00:59,  8.69it/s]Warning: You are sending unauthenticated requests to the HF Hub. Please set a HF_TOKEN to enable higher rate limits and faster downloads.
+Loading weights:   2%|▏         | 8/516 [00:00<00:21, 23.32it/s]Loading weights:   3%|▎         | 18/516 [00:00<00:10, 46.38it/s]Loading weights:   5%|▍         | 24/516 [00:00<00:11, 43.44it/s]Loading weights:   7%|▋         | 34/516 [00:00<00:08, 55.16it/s]Loading weights:   8%|▊         | 41/516 [00:00<00:08, 53.73it/s]Loading weights:  10%|█         | 54/516 [00:01<00:06, 66.31it/s]Loading weights:  12%|█▏        | 62/516 [00:01<00:06, 67.59it/s]Loading weights:  14%|█▍        | 72/516 [00:01<00:06, 68.43it/s]Loading weights:  17%|█▋        | 86/516 [00:01<00:05, 83.02it/s]Loading weights:  19%|█▊        | 96/516 [00:01<00:04, 84.20it/s]Loading weights:  20%|██        | 105/516 [00:01<00:05, 78.37it/s]Loading weights:  23%|██▎       | 118/516 [00:01<00:04, 86.61it/s]Loading weights:  25%|██▍       | 127/516 [00:01<00:04, 85.68it/s]Loading weights:  26%|██▋       | 136/516 [00:02<00:05, 70.26it/s]Loading weights:  29%|██▉       | 150/516 [00:02<00:04, 83.44it/s]Loading weights:  31%|███       | 160/516 [00:02<00:04, 87.18it/s]Loading weights:  33%|███▎      | 170/516 [00:02<00:04, 77.92it/s]Loading weights:  35%|███▌      | 182/516 [00:02<00:04, 81.68it/s]Loading weights:  37%|███▋      | 191/516 [00:02<00:03, 83.61it/s]Loading weights:  39%|███▉      | 200/516 [00:02<00:04, 71.27it/s]Loading weights:  41%|████▏     | 214/516 [00:02<00:03, 83.90it/s]Loading weights:  43%|████▎     | 224/516 [00:03<00:03, 86.68it/s]Loading weights:  45%|████▌     | 234/516 [00:03<00:03, 87.19it/s]Loading weights:  48%|████▊     | 246/516 [00:03<00:02, 94.03it/s]Loading weights:  50%|█████     | 258/516 [00:03<00:02, 99.52it/s]Loading weights: 100%|██████████| 516/516 [00:03<00:00, 150.22it/s]
+Some parameters are on the meta device because they were offloaded to the cpu.
+Loading weights:   0%|          | 0/197 [00:00<?, ?it/s]Loading weights: 100%|██████████| 197/197 [00:00<00:00, 28614.69it/s]
+=== Speculative sweep: facebook/opt-6.7b (16/32 layers on GPU, 6442.4 MB spill/step) + facebook/opt-125m on NVIDIA GeForce RTX 4070 | gammas=[1, 2, 4, 8, 16, 32] | 64 new tokens ===
+  [wikitext #0] greedy 909.7 ms/tok | g=1: tau 1.64 | g=2: tau 2.06 | g=4: tau 2.62 | g=8: tau 2.91 | g=16: tau 3.41 | g=32: tau 3.73
+  [wikitext #1] greedy 924.4 ms/tok | g=1: tau 1.57 | g=2: tau 1.94 | g=4: tau 2.29 | g=8: tau 2.46 | g=16: tau 2.46 | g=32: tau 2.46
+  [wikitext #2] greedy 852.1 ms/tok | g=1: tau 1.73 | g=2: tau 2.60 | g=4: tau 3.71 | g=8: tau 4.33 | g=16: tau 5.14 | g=32: tau 5.46
+  [wikitext #3] greedy 863.2 ms/tok | g=1: tau 1.73 | g=2: tau 2.13 | g=4: tau 2.62 | g=8: tau 3.05 | g=16: tau 3.19 | g=32: tau 3.19
+  [wikitext #4] greedy 852.0 ms/tok | g=1: tau 1.66 | g=2: tau 2.06 | g=4: tau 2.44 | g=8: tau 2.79 | g=16: tau 2.79 | g=32: tau 2.79
+  [wikitext #5] greedy 853.5 ms/tok | g=1: tau 1.68 | g=2: tau 1.97 | g=4: tau 2.60 | g=8: tau 2.71 | g=16: tau 2.95 | g=32: tau 2.86 MISMATCH
+      MISMATCH {'index': 58, 'reason': 'token', 'greedy_token': 4532, 'spec_token': 2372, 'greedy_top2': [4532, 15.1328125, 2372, 15.125], 'spec_top2': [4532, 15.1328125, 2372, 15.1328125], 'greedy_margin': 0.00781, 'spec_margin': 0.0, 'suspected_fp16_tie': True, 'domain': 'wikitext', 'gamma': 32, 'prompt_idx': 5}
+  [wikitext #6] greedy 860.0 ms/tok | g=1: tau 1.91 | g=2: tau 2.62 | g=4: tau 3.88 | g=8: tau 5.75 | g=16: tau 8.50 | g=32: tau 12.00
+  [wikitext #7] greedy 851.8 ms/tok | g=1: tau 1.78 | g=2: tau 2.46 | g=4: tau 3.47 | g=8: tau 4.67 | g=16: tau 5.58 | g=32: tau 7.45
+  [wikitext #8] greedy 853.2 ms/tok | g=1: tau 1.68 | g=2: tau 2.17 | g=4: tau 2.75 | g=8: tau 3.30 | g=16: tau 3.30 | g=32: tau 3.30
+  [wikitext #9] greedy 845.7 ms/tok | g=1: tau 1.70 | g=2: tau 2.13 | g=4: tau 2.91 | g=8: tau 3.05 | g=16: tau 3.05 | g=32: tau 3.05
+  [structured #0] greedy 854.4 ms/tok | g=1: tau 1.94 | g=2: tau 2.71 | g=4: tau 4.00 | g=8: tau 6.18 | g=16: tau 8.12 | g=32: tau 11.43
+  [structured #1] greedy 865.5 ms/tok | g=1: tau 1.62 | g=2: tau 2.10 | g=4: tau 2.62 | g=8: tau 2.74 | g=16: tau 3.00 | g=32: tau 3.00
+  [structured #2] greedy 854.4 ms/tok | g=1: tau 1.94 | g=2: tau 2.74 | g=4: tau 4.19 | g=8: tau 6.60 | g=16: tau 9.00 | g=32: tau 13.00
+  [structured #3] greedy 870.9 ms/tok | g=1: tau 1.66 | g=2: tau 2.17 | g=4: tau 2.86 | g=8: tau 3.15 | g=16: tau 3.50 | g=32: tau 3.50
+  [structured #4] greedy 861.9 ms/tok | g=1: tau 1.66 | g=2: tau 2.25 | g=4: tau 3.00 | g=8: tau 3.50 | g=16: tau 3.94 | g=32: tau 4.20
+  [structured #5] greedy 858.2 ms/tok | g=1: tau 1.88 | g=2: tau 2.56 | g=4: tau 4.06 | g=8: tau 6.09 | g=16: tau 8.22 | g=32: tau 10.43
+  [structured #6] greedy 855.7 ms/tok | g=1: tau 1.60 | g=2: tau 2.03 | g=4: tau 2.64 | g=8: tau 2.75 | g=16: tau 3.00 | g=32: tau 3.00
+  [structured #7] greedy 864.6 ms/tok | g=1: tau 1.68 | g=2: tau 2.13 | g=4: tau 2.79 | g=8: tau 3.33 | g=16: tau 3.83 | g=32: tau 4.72
+  [structured #8] greedy 868.9 ms/tok | g=1: tau 1.91 | g=2: tau 2.78 | g=4: tau 4.27 | g=8: tau 6.40 | g=16: tau 8.12 | g=32: tau 9.29
+  [structured #9] greedy 860.8 ms/tok | g=1: tau 1.91 | g=2: tau 2.78 | g=4: tau 4.00 | g=8: tau 5.82 | g=16: tau 8.75 | g=32: tau 12.14
+
+target_placement     domain  gamma    tau  k_mean  t_draft_ms  t_verify_ms  itl_eff_ms  t_base_ms  speedup  prompts_matching_greedy
+       offloaded   wikitext      0 1.0000  0.0000      0.0000     866.5516    866.5516   866.5516   1.0000                       10
+       offloaded   wikitext      1 1.7051  0.7051      5.1422     892.3775    531.6438   866.5516   1.6299                       10
+       offloaded   wikitext      2 2.1911  1.1911      8.9761     895.4823    420.8658   866.5516   2.0590                       10
+       offloaded   wikitext      4 2.8458  1.8458     16.2478     897.8369    329.5653   866.5516   2.6294                       10
+       offloaded   wikitext      8 3.2871  2.2871     31.6328     893.8523    296.9414   866.5516   2.9183                       10
+       offloaded   wikitext     16 3.5526  2.5526     62.1135     902.2828    291.0321   866.5516   2.9775                       10
+       offloaded   wikitext     32 3.7968  2.7968    119.6492     906.6387    304.8057   866.5516   2.8430                        9
+       offloaded structured      0 1.0000  0.0000      0.0000     861.5170    861.5170   861.5170   1.0000                       10
+       offloaded structured      1 1.7688  0.7688      5.1776     885.3446    507.6849   861.5170   1.6970                       10
+       offloaded structured      2 2.3895  1.3895      8.9404     885.3273    379.1888   861.5170   2.2720                       10
+       offloaded structured      4 3.3128  2.3128     17.0336     884.7538    279.2850   861.5170   3.0847                       10
+       offloaded structured      8 4.1132  3.1132     31.9453     883.7002    231.2342   861.5170   3.7257                       10
+       offloaded structured     16 4.8963  3.8963     60.8245     897.0178    205.3766   861.5170   4.1948                       10
+       offloaded structured     32 5.6328  4.6328    120.8683     907.8739    209.1364   861.5170   4.1194                       10
+
+Correctness: 119/120 (domain, gamma, prompt) runs equal plain greedy.
+  MISMATCH {'index': 58, 'reason': 'token', 'greedy_token': 4532, 'spec_token': 2372, 'greedy_top2': [4532, 15.1328125, 2372, 15.125], 'spec_top2': [4532, 15.1328125, 2372, 15.1328125], 'greedy_margin': 0.00781, 'spec_margin': 0.0, 'suspected_fp16_tie': True, 'domain': 'wikitext', 'gamma': 32, 'prompt_idx': 5}
+[results] Wrote speculative_sweep_full_frac050.csv, speculative_rounds_full_frac050.csv, speculative_mismatches_full_frac050.json
+[meta] Wrote /mnt/c/Users/kelvin/Documents/ECE226/memory-offload-llm/results/speculative_sweep_full_frac050_meta.json
+=== Same-session pure-CPU greedy baseline (gpu_fraction = 0) ===
+Loading weights:   0%|          | 0/516 [00:00<?, ?it/s]Loading weights: 100%|██████████| 516/516 [00:00<00:00, 52673.79it/s]
+  [wikitext #0] greedy 226.4 ms/tok
+  [wikitext #1] greedy 226.2 ms/tok
+  [wikitext #2] greedy 226.1 ms/tok
+  [wikitext #3] greedy 226.3 ms/tok
+  [wikitext #4] greedy 226.4 ms/tok
+  [wikitext #5] greedy 225.8 ms/tok
+  [wikitext #6] greedy 226.3 ms/tok
+  [wikitext #7] greedy 225.5 ms/tok
+  [wikitext #8] greedy 225.5 ms/tok
+  [wikitext #9] greedy 226.5 ms/tok
+  [structured #0] greedy 225.6 ms/tok
+  [structured #1] greedy 226.8 ms/tok
+  [structured #2] greedy 226.3 ms/tok
+  [structured #3] greedy 225.9 ms/tok
+  [structured #4] greedy 227.9 ms/tok
+  [structured #5] greedy 226.1 ms/tok
+  [structured #6] greedy 226.8 ms/tok
+  [structured #7] greedy 225.9 ms/tok
+  [structured #8] greedy 226.5 ms/tok
+  [structured #9] greedy 225.8 ms/tok
+
+target_placement     domain  gamma  itl_eff_ms  cpu_itl_ms  speedup_vs_cpu
+       offloaded   wikitext      0    866.5516    226.1103          0.2609
+       offloaded   wikitext      1    531.6438    226.1103          0.4253
+       offloaded   wikitext      2    420.8658    226.1103          0.5373
+       offloaded   wikitext      4    329.5653    226.1103          0.6861
+       offloaded   wikitext      8    296.9414    226.1103          0.7615
+       offloaded   wikitext     16    291.0321    226.1103          0.7769
+       offloaded   wikitext     32    304.8057    226.1103          0.7418
+       offloaded structured      0    861.5170    226.3732          0.2628
+       offloaded structured      1    507.6849    226.3732          0.4459
+       offloaded structured      2    379.1888    226.3732          0.5970
+       offloaded structured      4    279.2850    226.3732          0.8105
+       offloaded structured      8    231.2342    226.3732          0.9790
+       offloaded structured     16    205.3766    226.3732          1.1022
+       offloaded structured     32    209.1364    226.3732          1.0824
+             cpu   wikitext      0    226.1103    226.1103          1.0000
+             cpu structured      0    226.3732    226.3732          1.0000
+[results] Added the same-session pure-CPU baseline to speculative_sweep_full_frac050.csv

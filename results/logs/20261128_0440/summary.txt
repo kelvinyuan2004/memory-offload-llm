@@ -1,0 +1,3 @@
+[2026-11-28 04:40:37] START unit_test: python tests/test_speculative.py
+[2026-11-28 04:40:40] FAIL  unit_test (exit 1, see results/logs/20261128_0440/unit_test.log)
+[2026-11-28 04:40:40] STOPPED: a correctness gate failed, nothing was timed

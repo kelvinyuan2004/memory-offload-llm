@@ -1,0 +1,26 @@
+[
+  {
+    "index": 1,
+    "reason": "token",
+    "greedy_token": 50118,
+    "spec_token": 2652,
+    "greedy_top2": [
+      50118,
+      16.765625,
+      2652,
+      16.75
+    ],
+    "spec_top2": [
+      50118,
+      16.765625,
+      2652,
+      16.765625
+    ],
+    "greedy_margin": 0.01562,
+    "spec_margin": 0.0,
+    "suspected_fp16_tie": true,
+    "domain": "structured",
+    "gamma": 16,
+    "prompt_idx": 7
+  }
+]

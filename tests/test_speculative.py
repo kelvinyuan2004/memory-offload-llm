@@ -93,6 +93,23 @@ def test_eos_stopping_matches_greedy():
         assert spec.tokens == ref_eos.tokens, (g, spec.tokens, ref_eos.tokens)
 
 
+def test_useful_tokens_match_output():
+    """Only tokens that end up in the output may count toward ITL: the last round can commit past
+    max_new_tokens (or past EOS), and those discarded tokens must not inflate the speedup."""
+    target = _tiny_opt(1)
+    for draft in (copy.deepcopy(target), _noisy_copy(target, 0.15, seed=7)):
+        for max_new in (7, 40):
+            for g in GAMMAS:
+                res = speculative_generate(target, draft, _prompts(0)[0], g, max_new_tokens=max_new)
+                assert sum(r.useful for r in res.rounds) == len(res.tokens) - 1, (g, max_new)
+    # with EOS mid-sequence
+    ref = greedy_generate(target, _prompts(0)[0], max_new_tokens=40)
+    eos = ref.tokens[len(ref.tokens) // 2]
+    for g in GAMMAS:
+        res = speculative_generate(target, copy.deepcopy(target), _prompts(0)[0], g, max_new_tokens=40, eos_token_id=eos)
+        assert sum(r.useful for r in res.rounds) == len(res.tokens) - 1, ("eos", g)
+
+
 def test_acceptance_stats():
     st = acceptance_stats([0, 1, 2, 2], gamma=2)
     assert st["tau"] == 2.25

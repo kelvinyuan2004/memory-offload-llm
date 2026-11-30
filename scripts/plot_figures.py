@@ -1,4 +1,6 @@
 import argparse
+from pathlib import Path
+
 import matplotlib.pyplot as plt
 import pandas as pd
 from src.hardware import get_project_root
@@ -7,10 +9,11 @@ from src.plotting import plot_mixed_precision_roofline, plot_offload_scaling
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Render PDF/PNG figures from logged CSV results.")
-    parser.add_argument("--scale", choices=["proxy", "full"], default="full")
+    parser.add_argument("--scale", choices=["proxy", "full", "large"], default="full")
+    parser.add_argument("--results-dir", type=Path, default=None, help="Where the CSVs are (default: results/).")
     args = parser.parse_args()
 
-    res_dir = get_project_root() / "results"
+    res_dir = args.results_dir or (get_project_root() / "results")
     sweep_csv = res_dir / f"offload_sweep_{args.scale}.csv"
     mp_csv = res_dir / f"mixed_precision_roofline_{args.scale}.csv"
 

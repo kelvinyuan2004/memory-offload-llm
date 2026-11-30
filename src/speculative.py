@@ -42,6 +42,8 @@ class RoundRecord:
     t_draft_ms: float      # draft phase: catch-up feed + gamma single-token draft passes
     t_verify_ms: float     # target forward over gamma + 1 positions + argmax
     t_other_ms: float      # accept / commit / KV-cache rollback / logit logging
+    useful: int = 0        # of the k + 1 committed tokens, those within max_new_tokens and up to the first
+                           # EOS; only these count toward ITL (the final round can overshoot the limit)
 
 
 @dataclass
@@ -250,14 +252,18 @@ def speculative_generate(
             d_len = keep
         tc = sync_timer()
 
+        new = seq[n:]
+        useful = min(k + 1, max(0, max_new_tokens - (n - n_prompt)))    # n - n_prompt: committed before
+        if eos_token_id is not None and eos_token_id in new[:useful]:
+            useful = new.index(eos_token_id) + 1
         rounds.append(RoundRecord(
             k=k,
             t_draft_ms=(te - ts) * 1e3,
             t_verify_ms=(tv - te) * 1e3,
             t_other_ms=(tc - tv) * 1e3,
+            useful=useful,
         ))
 
-        new = seq[n:]
         if len(seq) - n_prompt >= max_new_tokens or (eos_token_id is not None and eos_token_id in new):
             done = True
 
@@ -384,7 +390,9 @@ def summarize(raw: dict, gammas: Iterable[int]) -> Tuple[pd.DataFrame, pd.DataFr
     """Aggregates run_on_models() output.
 
     summary: one row per (domain, gamma), gamma = 0 is the same-session greedy baseline.
-      ITL_eff = sum(round time) / sum(k + 1) = mean(T_draft + T_verify + T_other) / tau
+      ITL_eff = sum(round time) / sum(useful tokens), where useful excludes tokens the last round
+                committed past max_new_tokens or after EOS (they are discarded, so they must not count).
+                tau = mean(k + 1) stays the raw acceptance statistic, so ITL_eff can exceed round / tau.
       speedup = T_base / ITL_eff
     rounds: one row per speculative round (k and phase timings), for later analysis/figures.
     """
@@ -400,7 +408,7 @@ def summarize(raw: dict, gammas: Iterable[int]) -> Tuple[pd.DataFrame, pd.DataFr
         t_base_std = _std([r.decode_ms / r.decode_steps for r in refs if r.decode_steps])
         base_row = {
             "domain": domain, "gamma": 0, "num_prompts": len(refs),
-            "num_rounds": steps, "tokens_committed": steps,
+            "num_rounds": steps, "tokens_committed": steps, "tokens_discarded": 0,
             "tau": 1.0, "tau_prompt_std": 0.0, "k_mean": 0.0, "k_std": 0.0,
             "t_draft_ms": 0.0, "t_verify_ms": t_base, "t_other_ms": 0.0, "t_round_ms": t_base,
             "itl_eff_ms": t_base, "itl_eff_prompt_std_ms": t_base_std,
@@ -416,12 +424,13 @@ def summarize(raw: dict, gammas: Iterable[int]) -> Tuple[pd.DataFrame, pd.DataFr
             results = {p: r for (d, gg, p), r in raw["spec"].items() if d == domain and gg == g}
             all_rounds = [rr for r in results.values() for rr in r.rounds]
             st = acceptance_stats([rr.k for rr in all_rounds], g)
-            n_tok = sum(rr.k + 1 for rr in all_rounds)
+            n_tok = sum(rr.useful for rr in all_rounds)
+            n_overshoot = sum(rr.k + 1 for rr in all_rounds) - n_tok
             t_total = sum(rr.t_draft_ms + rr.t_verify_ms + rr.t_other_ms for rr in all_rounds)
             itl_eff = t_total / n_tok if n_tok else float("nan")
             per_prompt_tau = [acceptance_stats([rr.k for rr in r.rounds], g)["tau"] for r in results.values()]
             per_prompt_itl = [
-                sum(rr.t_draft_ms + rr.t_verify_ms + rr.t_other_ms for rr in r.rounds) / sum(rr.k + 1 for rr in r.rounds)
+                sum(rr.t_draft_ms + rr.t_verify_ms + rr.t_other_ms for rr in r.rounds) / sum(rr.useful for rr in r.rounds)
                 for r in results.values() if r.rounds
             ]
             n_match = sum(
@@ -431,7 +440,7 @@ def summarize(raw: dict, gammas: Iterable[int]) -> Tuple[pd.DataFrame, pd.DataFr
             mean = lambda attr: statistics.mean(getattr(rr, attr) for rr in all_rounds) if all_rounds else float("nan")
             row = {
                 "domain": domain, "gamma": g, "num_prompts": len(results),
-                "num_rounds": len(all_rounds), "tokens_committed": n_tok,
+                "num_rounds": len(all_rounds), "tokens_committed": n_tok, "tokens_discarded": n_overshoot,
                 "tau": st["tau"], "tau_prompt_std": _std(per_prompt_tau),
                 "k_mean": st["k_mean"], "k_std": st["k_std"],
                 "t_draft_ms": mean("t_draft_ms"), "t_verify_ms": mean("t_verify_ms"),
@@ -453,6 +462,7 @@ def summarize(raw: dict, gammas: Iterable[int]) -> Tuple[pd.DataFrame, pd.DataFr
                 for i, rr in enumerate(r.rounds):
                     round_rows.append({
                         "domain": domain, "gamma": g, "prompt_idx": p, "round_idx": i, "k": rr.k,
+                        "useful": rr.useful,
                         "t_draft_ms": rr.t_draft_ms, "t_verify_ms": rr.t_verify_ms, "t_other_ms": rr.t_other_ms,
                     })
 
@@ -464,6 +474,53 @@ def summarize(raw: dict, gammas: Iterable[int]) -> Tuple[pd.DataFrame, pd.DataFr
         rcols = ["t_draft_ms", "t_verify_ms", "t_other_ms"]
         rounds[rcols] = rounds[rcols].round(3)
     return summary, rounds
+
+
+_META_COLS = ["scale", "target_id", "draft_id", "target_placement", "gpu_fraction", "gpu_layers", "total_layers",
+              "pcie_spill_mb_per_step", "max_new_tokens", "host_memory", "pinned_mb"]
+
+
+def add_cpu_baseline(
+    summary: pd.DataFrame,
+    scale: str,
+    domains: Iterable[str],
+    num_prompts: int,
+    max_new_tokens: int = 64,
+    stop_at_eos: bool = True,
+    tie_margin: float = 0.1,
+) -> pd.DataFrame:
+    """Times plain greedy on the pure-CPU target (whole model in host RAM) on the same prompts, and
+    returns `summary` with cpu_itl_ms / speedup_vs_cpu columns plus the CPU rows appended.
+    Kept separate from run_speculative_sweep so a caller can save the offloaded results first: this
+    step needs host RAM for the entire model and is the one most likely to be killed for memory."""
+    from src.dataset import load_eval_prompts
+    from src.hardware import cleanup_memory
+    from src.models import load_target_model
+
+    prompts = {d: load_eval_prompts(domain=d, num_prompts=num_prompts) for d in domains}
+    first = next(iter(prompts.values()))[0]
+    cleanup_memory()
+    print("=== Same-session pure-CPU greedy baseline (gpu_fraction = 0) ===")
+    cpu_target = load_target_model(scale=scale, gpu_fraction=0.0)
+    eos = cpu_target.config.eos_token_id if stop_at_eos else None
+    warmup(cpu_target, None, first, gamma=1)
+    cpu_raw = run_on_models(cpu_target, None, prompts, [], max_new_tokens, eos, tie_margin)
+    cpu_summary, _ = summarize(cpu_raw, [])
+    del cpu_target
+    cleanup_memory()
+
+    summary = summary.copy()
+    cpu_itl = dict(zip(cpu_summary["domain"], cpu_summary["t_base_ms"]))
+    summary["cpu_itl_ms"] = summary["domain"].map(cpu_itl)
+    summary["speedup_vs_cpu"] = (summary["cpu_itl_ms"] / summary["itl_eff_ms"]).round(4)
+    meta = {c: summary.iloc[0][c] for c in _META_COLS if c in summary.columns}
+    cpu_meta = {**meta, "target_placement": "cpu", "gpu_fraction": 0.0, "gpu_layers": 0,
+                "pcie_spill_mb_per_step": 0.0, "host_memory": "n/a", "pinned_mb": 0.0}
+    for col, val in reversed(list(cpu_meta.items())):
+        cpu_summary.insert(0, col, val)
+    cpu_summary["cpu_itl_ms"] = cpu_summary["t_base_ms"]
+    cpu_summary["speedup_vs_cpu"] = 1.0
+    return pd.concat([summary, cpu_summary], ignore_index=True)
 
 
 # --------------------------------------------------------------------------------------
@@ -479,11 +536,17 @@ def run_speculative_sweep(
     stop_at_eos: bool = True,
     cpu_baseline: bool = False,
     tie_margin: float = 0.1,
+    pinned: bool = False,
+    pageable_baseline: bool = False,
 ) -> Tuple[pd.DataFrame, pd.DataFrame, List[dict]]:
     """Loads target (offloaded at gpu_fraction) + draft, runs greedy and speculative decoding on
     every prompt, and returns (summary_df, rounds_df, mismatches). All timings come from this one
     session. With cpu_baseline=True, the offloaded target is then freed and a pure-CPU target is
-    timed in the same session, adding cpu_itl_ms and speedup_vs_cpu columns."""
+    timed in the same session, adding cpu_itl_ms and speedup_vs_cpu columns.
+
+    pinned (E5): the target's offloaded weights sit in pinned host memory. pageable_baseline (with
+    pinned): afterwards, plain greedy on the usual pageable target is timed in the same session,
+    adding pageable_itl_ms and speedup_vs_pageable (the combined pinned + speculative gain)."""
     from src.dataset import load_eval_prompts
     from src.hardware import cleanup_memory, detect_hardware, set_deterministic_env
     from src.models import MODEL_CONFIGS, get_offload_summary, load_draft_model, load_target_model
@@ -495,7 +558,7 @@ def run_speculative_sweep(
     prompts = {d: load_eval_prompts(domain=d, num_prompts=num_prompts) for d in domains}
 
     cleanup_memory()
-    target = load_target_model(scale=scale, gpu_fraction=gpu_fraction)
+    target = load_target_model(scale=scale, gpu_fraction=gpu_fraction, pin_offloaded=pinned)
     draft = load_draft_model(scale=scale)
     summary_info = get_offload_summary(target, scale=scale)
     eos = target.config.eos_token_id if stop_at_eos else None
@@ -515,31 +578,30 @@ def run_speculative_sweep(
         "target_placement": placement, "gpu_fraction": gpu_fraction,
         "gpu_layers": summary_info["gpu_layers"], "total_layers": summary_info["total_layers"],
         "pcie_spill_mb_per_step": summary_info["pcie_spill_mb_per_step"], "max_new_tokens": max_new_tokens,
+        "host_memory": "pinned" if pinned else "pageable",
+        "pinned_mb": getattr(target, "_pinned_offload_mb", 0.0),
     }
     for col, val in reversed(list(meta_cols.items())):
         summary.insert(0, col, val)
 
-    if cpu_baseline:
+    if pinned and pageable_baseline:
         del target, draft
         cleanup_memory()
-        print("=== Same-session pure-CPU greedy baseline (gpu_fraction = 0) ===")
-        cpu_target = load_target_model(scale=scale, gpu_fraction=0.0)
-        warmup(cpu_target, None, first, gamma=1)
-        cpu_raw = run_on_models(cpu_target, None, prompts, [], max_new_tokens, eos, tie_margin)
-        cpu_summary, _ = summarize(cpu_raw, [])
-        del cpu_target
+        print("=== Same-session pageable greedy baseline (same residency, weights NOT pinned) ===")
+        pg_target = load_target_model(scale=scale, gpu_fraction=gpu_fraction, pin_offloaded=False)
+        warmup(pg_target, None, first, gamma=1)
+        pg_raw = run_on_models(pg_target, None, prompts, [], max_new_tokens, eos, tie_margin)
+        pg_summary, _ = summarize(pg_raw, [])
+        del pg_target
         cleanup_memory()
+        pg_itl = dict(zip(pg_summary["domain"], pg_summary["t_base_ms"]))
+        summary["pageable_itl_ms"] = summary["domain"].map(pg_itl)
+        summary["speedup_vs_pageable"] = (summary["pageable_itl_ms"] / summary["itl_eff_ms"]).round(4)
+        target = draft = None   # so the cpu_baseline branch below can `del` them safely
 
-        cpu_itl = dict(zip(cpu_summary["domain"], cpu_summary["t_base_ms"]))
-        summary["cpu_itl_ms"] = summary["domain"].map(cpu_itl)
-        summary["speedup_vs_cpu"] = (summary["cpu_itl_ms"] / summary["itl_eff_ms"]).round(4)
-        cpu_meta = {**meta_cols, "target_placement": "cpu", "gpu_fraction": 0.0, "gpu_layers": 0,
-                    "pcie_spill_mb_per_step": 0.0}
-        for col, val in reversed(list(cpu_meta.items())):
-            cpu_summary.insert(0, col, val)
-        cpu_summary["cpu_itl_ms"] = cpu_summary["t_base_ms"]
-        cpu_summary["speedup_vs_cpu"] = 1.0
-        summary = pd.concat([summary, cpu_summary], ignore_index=True)
+    if cpu_baseline:
+        del target, draft
+        summary = add_cpu_baseline(summary, scale, list(prompts), num_prompts, max_new_tokens, stop_at_eos, tie_margin)
 
     if not rounds.empty:
         rounds.insert(0, "gpu_fraction", gpu_fraction)

@@ -12,6 +12,20 @@ Checks, in order:
   3. Consistency - the profiled step matches the unprofiled sweep at the same GPU fraction.
   4. Old -> new  - prints every outline number next to its regenerated value, so you know what to update.
 
+Module B (speculative decoding, E2 pinned offload, E6 host overhead) is checked from whatever of its
+files exist in results/ and in one level of sub-folders (e.g. results/pod_rtx4090/):
+  5. Speculative sweeps - fixed code (used-token counting), tau within [1, gamma + 1], speedup and ITL
+                   arithmetic, same output length as greedy, mismatches only at flagged FP16 ties,
+                   verification cost nearly flat in gamma, CPU / pageable baselines consistent, and
+                   acceptance (tau) identical across residencies on the same prompts.
+  6. E2 / E6     - both host-memory modes measured per residency, the pinned weights really pinned,
+                   pinned not slower than pageable, host-overhead numbers internally consistent.
+Every Module B CSV is self-contained (its baselines come from the same session); the machine that
+produced each file is printed, and nothing is ever compared across files from different machines.
+
+    python scripts/validate_results.py --scale full                 # Module A + Module B
+    python scripts/validate_results.py --scale full --module b      # Module B only
+
 Exit code is 1 if any FAIL is found. WARN means "look at this", not "broken".
 Depends only on pandas, so it also runs on a laptop without a GPU.
 """
@@ -27,7 +41,8 @@ RES = ROOT / "results"
 
 PCIE4_X16_CEILING_GBPS = 31.5        # 16 GT/s x 16 lanes x 128/130 encoding / 8 bits
 TENSORS_PER_OPT_LAYER = 16           # q,k,v,out (w+b) + fc1,fc2 (w+b) + 2 LayerNorms (w+b)
-MODEL = {"proxy": {"num_layers": 24, "layer_mb": 100.66}, "full": {"num_layers": 32, "layer_mb": 402.65}}
+MODEL = {"proxy": {"num_layers": 24, "layer_mb": 100.66}, "full": {"num_layers": 32, "layer_mb": 402.65},
+         "large": {"num_layers": 40, "layer_mb": 629.15}}
 
 # Numbers currently quoted in the project outline (full scale), for the old -> new table.
 OLD_FULL = {
@@ -212,27 +227,210 @@ def old_vs_new(sweep, bubble, mixed) -> list[str]:
     return lines
 
 
-def main() -> None:
-    ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    ap.add_argument("--scale", choices=["proxy", "full"], default="full")
-    args = ap.parse_args()
+# ======================================================================================
+# Module B
+# ======================================================================================
+MACHINE_FIELDS = ["cuda_device", "is_wsl", "kernel", "torch", "transformers"]
 
-    sweep, m1 = load("offload_sweep", args.scale)
-    bubble, m2 = load("bubble_breakdown", args.scale)
-    mixed, m3 = load("mixed_precision_roofline", args.scale)
-    check_provenance({"offload_sweep": m1, "bubble_breakdown": m2, "mixed_precision_roofline": m3})
-    if sweep is not None and "num_prompts" in sweep:
-        check_sweep(sweep, args.scale)
-    if bubble is not None and "unattributed_host_ms" in bubble:
-        check_bubble(bubble, sweep, args.scale)
-    if mixed is not None and "step_total_std_ms" in mixed:
-        check_mixed(mixed, args.scale)
-    check_artifacts(args.scale)
+
+def _meta_for(csv_path: Path):
+    meta_path = csv_path.with_name(csv_path.stem + "_meta.json")
+    return json.loads(meta_path.read_text()) if meta_path.exists() else None
+
+
+def _machine(meta) -> str:
+    if not meta:
+        return "unknown machine (no _meta.json)"
+    m = {f: meta.get(f) for f in MACHINE_FIELDS}
+    return (f"{m['cuda_device']} ({'WSL2' if m['is_wsl'] else 'native Linux'}, torch {m['torch']}, "
+            f"transformers {m['transformers']})")
+
+
+def _module_b_files(pattern: str) -> list:
+    return sorted(list(RES.glob(pattern)) + [p for p in RES.glob(f"*/{pattern}") if p.parent.name != "logs"])
+
+
+def _close(a: float, b: float, rel: float = 2e-3) -> bool:
+    return abs(a - b) <= rel * max(abs(a), abs(b), 1e-9)
+
+
+def check_speculative(path: Path, scale: str) -> pd.DataFrame | None:
+    a = f"spec:{path.parent.name + '/' if path.parent != RES else ''}{path.stem.replace('speculative_sweep_', '')}"
+    df, meta = pd.read_csv(path), _meta_for(path)
+    ok(meta is not None, a, f"metadata found; machine: {_machine(meta)}", f"{path.stem}_meta.json missing")
+    if meta:
+        pm = meta.get("prompt_meta")
+        ok(isinstance(pm, dict) and pm.get("wiki_source") == "hub", a, "prompts built from Hub sources",
+           f"prompt metadata is {pm!r}")
+    if not ok("tokens_discarded" in df.columns, a, "written by the fixed engine (used-token counting)",
+              "CSV predates the used-token fix (no tokens_discarded column); rerun run_speculative.py"):
+        return None
+    off = df[df["target_placement"] == "offloaded"]
+    mm_path = path.with_name(path.name.replace("speculative_sweep_", "speculative_mismatches_").replace(".csv", ".json"))
+    mismatches = json.loads(mm_path.read_text()) if mm_path.exists() else []
+
+    for dom, d in off.groupby("domain"):
+        base = d[d["gamma"] == 0]
+        if not ok(len(base) == 1, a, f"{dom}: same-session greedy baseline present",
+                  f"{dom}: {len(base)} gamma = 0 rows (expected 1)"):
+            continue
+        b = base.iloc[0]
+        ok(_close(b["speedup"], 1.0) and _close(b["tau"], 1.0), a, f"{dom}: baseline speedup = tau = 1",
+           f"{dom}: baseline row has speedup {b['speedup']} / tau {b['tau']}")
+        spec = d[d["gamma"] > 0]
+        bad_tau = spec[(spec["tau"] < 1 - 1e-9) | (spec["tau"] > spec["gamma"] + 1 + 1e-9)]
+        ok(bad_tau.empty, a, f"{dom}: tau within [1, gamma + 1] for every gamma",
+           f"{dom}: tau out of range at gamma {bad_tau['gamma'].tolist()}")
+        arith = all(_close(r["speedup"], r["t_base_ms"] / r["itl_eff_ms"]) and
+                    _close(r["itl_eff_ms"], r["t_round_ms"] * r["num_rounds"] / r["tokens_committed"])
+                    for _, r in spec.iterrows())
+        ok(arith, a, f"{dom}: speedup = T_base / ITL_eff and ITL_eff = round time / used tokens",
+           f"{dom}: speedup or ITL_eff arithmetic inconsistent")
+        lengths = set(d["tokens_committed"].astype(int))
+        ok(len(lengths) == 1, a, f"{dom}: every gamma produced the same output length as greedy ({lengths.pop() if len(lengths) == 1 else ''} tokens)",
+           f"{dom}: output lengths differ across gamma: {sorted(set(d['tokens_committed'].astype(int)))}")
+        g_max = spec[spec["gamma"] == spec["gamma"].max()]
+        if not g_max.empty:
+            ratio = g_max["t_verify_ms"].iloc[0] / b["t_base_ms"]
+            ok(ratio < 1.25, a, f"{dom}: verifying gamma = {int(g_max['gamma'].iloc[0])} costs {ratio:.2f}x one greedy step",
+               f"{dom}: verification at gamma = {int(g_max['gamma'].iloc[0])} costs {ratio:.2f}x one greedy step "
+               "(expected near 1x when the step is transfer-bound)", "WARN")
+        best = spec.loc[spec["speedup"].idxmax()]
+        report("INFO", a, f"{dom}: best speedup {best['speedup']:.2f}x at gamma = {int(best['gamma'])} "
+                          f"(tau {best['tau']:.2f}, ITL {best['itl_eff_ms']:.1f} vs {b['t_base_ms']:.1f} ms/tok)")
+        if "cpu_itl_ms" in d.columns and d["cpu_itl_ms"].notna().all():
+            ok(all(_close(r["speedup_vs_cpu"], r["cpu_itl_ms"] / r["itl_eff_ms"], 5e-3) for _, r in d.iterrows()),
+               a, f"{dom}: speedup_vs_cpu = CPU ITL / ITL_eff (same-session CPU baseline {d['cpu_itl_ms'].iloc[0]:.1f} ms/tok)",
+               f"{dom}: speedup_vs_cpu inconsistent")
+        if "speedup_vs_pageable" in d.columns and d["speedup_vs_pageable"].notna().all():
+            ok(all(_close(r["speedup_vs_pageable"], r["pageable_itl_ms"] / r["itl_eff_ms"], 5e-3) for _, r in d.iterrows()),
+               a, f"{dom}: speedup_vs_pageable consistent (pageable greedy {d['pageable_itl_ms'].iloc[0]:.1f} ms/tok)",
+               f"{dom}: speedup_vs_pageable inconsistent")
+
+    n_prompts = off["num_prompts"].iloc[0] if not off.empty else 0
+    short = off[off["prompts_matching_greedy"] < n_prompts]
+    real = [m for m in mismatches if not m.get("suspected_fp16_tie")]
+    if short.empty:
+        report("PASS", a, "every run reproduced plain greedy output exactly")
+    else:
+        ties = [f"{m['domain']} g={m['gamma']} p={m['prompt_idx']} token {m['index']}" for m in mismatches if m.get("suspected_fp16_tie")]
+        ok(not real, a, f"{len(mismatches)} mismatch(es), all flagged FP16 ties ({'; '.join(ties)})",
+           f"{len(real)} mismatch(es) that are NOT FP16 ties: {real}",
+           level="FAIL")
+    if (off["host_memory"] == "pinned").any():
+        cpu_layers = off["total_layers"].iloc[0] - off["gpu_layers"].iloc[0]
+        expected = cpu_layers * MODEL[scale]["layer_mb"]
+        pinned = float(off["pinned_mb"].iloc[0])
+        ok(pinned >= 0.9 * expected, a, f"{pinned:.0f} MB of offloaded weights pinned ({cpu_layers} layers)",
+           f"only {pinned:.0f} of {expected:.0f} MB pinned")
+    return df
+
+
+def check_tau_across_files(sweeps: dict) -> None:
+    """Acceptance depends on the prompts and the models, not the residency: same prompts -> same tau."""
+    groups = {}
+    for path, df in sweeps.items():
+        off = df[(df["target_placement"] == "offloaded") & (df["gamma"] > 0)]
+        machine = _machine(_meta_for(path))
+        for _, r in off.iterrows():
+            groups.setdefault((r["domain"], int(r["gamma"])), []).append((path.stem, machine, float(r["tau"])))
+    if not groups or all(len(v) < 2 for v in groups.values()):
+        return
+    worst = max((max(t for *_, t in v) - min(t for *_, t in v), k) for k, v in groups.items() if len(v) > 1)
+    ok(worst[0] < 0.05, "spec:tau", f"tau agrees across files to within {worst[0]:.4f} (same prompts give the same acceptance)",
+       f"tau differs by {worst[0]:.3f} at {worst[1]} across files; on another GPU, FP16 near-ties can shift "
+       "a few continuations, so check the mismatch lists", "WARN")
+
+
+def check_e2(path: Path, scale: str) -> None:
+    a = f"E2:{path.parent.name + '/' if path.parent != RES else ''}{path.stem}"
+    df, meta = pd.read_csv(path), _meta_for(path)
+    ok(meta is not None, a, f"metadata found; machine: {_machine(meta)}", f"{path.stem}_meta.json missing")
+    errors = df[df["error"].notna()] if "error" in df.columns else df.iloc[0:0]
+    ok(errors.empty, a, "no failed pinned loads",
+       f"pinned load failed at fraction(s) {errors['gpu_fraction'].tolist()}: {errors['error'].iloc[0] if not errors.empty else ''}", "WARN")
+    good = df.drop(errors.index)
+    for frac, g in good.groupby("gpu_fraction"):
+        pag, pin = g[g["host_memory"] == "pageable"], g[g["host_memory"] == "pinned"]
+        if pag.empty or pin.empty:
+            report("WARN", a, f"{frac:.0%}: only {g['host_memory'].tolist()} measured")
+            continue
+        cpu_layers = int(pin["total_layers"].iloc[0] - pin["gpu_layers"].iloc[0])
+        ok(float(pin["pinned_mb"].iloc[0]) >= 0.9 * cpu_layers * MODEL[scale]["layer_mb"], a,
+           f"{frac:.0%}: {float(pin['pinned_mb'].iloc[0]):.0f} MB pinned for {cpu_layers} offloaded layers",
+           f"{frac:.0%}: pinned only {float(pin['pinned_mb'].iloc[0]):.0f} MB")
+        r = pag["itl_ms"].iloc[0] / pin["itl_ms"].iloc[0]
+        ok(r >= 0.95, a, f"{frac:.0%}: decode ITL pageable {pag['itl_ms'].iloc[0]:.1f} vs pinned {pin['itl_ms'].iloc[0]:.1f} ms/tok "
+                         f"({r:.2f}x)", f"{frac:.0%}: pinned decode is SLOWER than pageable ({r:.2f}x); check the run", "WARN")
+    for mode, g in good.groupby("host_memory"):
+        itl = g.sort_values("gpu_layers")["itl_ms"].tolist()
+        ok(all(x > y for x, y in zip(itl, itl[1:])), a, f"{mode}: ITL falls as more layers move to the GPU",
+           f"{mode}: ITL not monotonic in GPU layers: {itl}", "WARN")
+
+
+def check_e6(path: Path) -> None:
+    a = f"E6:{path.parent.name + '/' if path.parent != RES else ''}{path.stem}"
+    df = pd.read_csv(path)
+    for _, r in df.iterrows():
+        sane = (r["span_ms_per_step"] >= r["gpu_busy_ms_per_step"] >= 0) and r["alloc_free_ms_per_step"] >= 0
+        ok(sane, a, f"{r['trace']}: span {r['span_ms_per_step']:.0f} >= GPU busy {r['gpu_busy_ms_per_step']:.0f} ms/step",
+           f"{r['trace']}: inconsistent times {r.to_dict()}")
+        idle = r["gpu_idle_ms_per_step"]
+        report("INFO", a, f"{r['trace']}: GPU idle {idle:.0f} ms/step; cudaMalloc+cudaFree {r['alloc_free_ms_per_step']:.1f} ms "
+                          f"({r['alloc_free_calls_per_step']:.0f} calls) = {r['alloc_free_ms_per_step'] / idle:.0%} of it" if idle > 0 else
+                          f"{r['trace']}: no GPU idle time")
+
+
+def check_module_b(scale: str) -> None:
+    sweeps = {}
+    for path in _module_b_files(f"speculative_sweep_{scale}_frac*.csv"):
+        if path.name.endswith("_meta.json"):
+            continue
+        df = check_speculative(path, scale)
+        if df is not None:
+            sweeps[path] = df
+    if not sweeps:
+        report("WARN", "module B", f"no speculative_sweep_{scale}_frac*.csv files found")
+    check_tau_across_files(sweeps)
+    for path in _module_b_files(f"offload_sweep_{scale}_pinned_vs_pageable.csv"):
+        check_e2(path, scale)
+    for path in _module_b_files(f"host_overhead_{scale}*.csv"):
+        check_e6(path)
+    machines = sorted({_machine(_meta_for(p)) for p in list(sweeps) + _module_b_files(f"offload_sweep_{scale}_pinned_vs_pageable.csv")})
+    report("INFO", "machines", f"Module B files come from {len(machines)} machine(s): " + " | ".join(machines) +
+           ". Each file holds its own baselines; never divide numbers across machines.")
+
+
+def main() -> None:
+    global RES
+    ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    ap.add_argument("--scale", choices=["proxy", "full", "large"], default="full")
+    ap.add_argument("--module", choices=["a", "b", "all"], default="all")
+    ap.add_argument("--results-dir", type=Path, default=None, help="Default: <repo>/results")
+    args = ap.parse_args()
+    if args.results_dir:
+        RES = args.results_dir
+
+    sweep = bubble = mixed = None
+    if args.module in ("a", "all"):
+        sweep, m1 = load("offload_sweep", args.scale)
+        bubble, m2 = load("bubble_breakdown", args.scale)
+        mixed, m3 = load("mixed_precision_roofline", args.scale)
+        check_provenance({"offload_sweep": m1, "bubble_breakdown": m2, "mixed_precision_roofline": m3})
+        if sweep is not None and "num_prompts" in sweep:
+            check_sweep(sweep, args.scale)
+        if bubble is not None and "unattributed_host_ms" in bubble:
+            check_bubble(bubble, sweep, args.scale)
+        if mixed is not None and "step_total_std_ms" in mixed:
+            check_mixed(mixed, args.scale)
+        check_artifacts(args.scale)
+    if args.module in ("b", "all"):
+        check_module_b(args.scale)
 
     width = max(len(a) for _, a, _ in findings)
     for level, area, msg in findings:
         print(f"[{level:4s}] {area:<{width}}  {msg}")
-    if args.scale == "full":
+    if args.scale == "full" and args.module in ("a", "all"):
         print("\n".join(old_vs_new(sweep, bubble, mixed)))
     n_fail = sum(1 for lvl, _, _ in findings if lvl == "FAIL")
     n_warn = sum(1 for lvl, _, _ in findings if lvl == "WARN")

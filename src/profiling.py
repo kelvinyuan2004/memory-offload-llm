@@ -72,8 +72,18 @@ def run_residency_sweep(
     num_prompts: int = 10,
     decode_steps: int = 16,
     save_csv: bool = True,
+    host_memory: Iterable[str] = ("pageable",),
 ) -> pd.DataFrame:
-    """Sweeps GPU residency fractions and returns a DataFrame of Prefill TTFT and Decode ITL."""
+    """Sweeps GPU residency fractions and returns a DataFrame of Prefill TTFT and Decode ITL.
+
+    host_memory: ("pageable",) is the Module A sweep (results/offload_sweep_<scale>.csv). E2 passes
+    ("pageable", "pinned"): at each fraction both are measured back to back in this one session and
+    written to results/offload_sweep_<scale>_pinned_vs_pageable.csv with a host_memory column.
+    Fractions with nothing offloaded (0 and 1) are skipped for "pinned". A pinned load that fails
+    (e.g. WSL2's pinned-memory limit) is logged as an error row instead of ending the sweep.
+    """
+    modes = list(host_memory)
+    assert modes and all(m in ("pageable", "pinned") for m in modes), f"bad host_memory {modes}"
     set_deterministic_env()
     hw = detect_hardware()
 
@@ -87,29 +97,56 @@ def run_residency_sweep(
 
     prompts = load_eval_prompts(domain="wikitext", num_prompts=num_prompts)
     rows = []
+    name = f"offload_sweep_{scale}.csv" if modes == ["pageable"] else f"offload_sweep_{scale}_pinned_vs_pageable.csv"
+
+    def _save() -> None:
+        if save_csv and rows:
+            out_dir = get_project_root() / "results"
+            out_dir.mkdir(parents=True, exist_ok=True)
+            pd.DataFrame(rows).to_csv(out_dir / name, index=False)
 
     for frac in fractions:
-        cleanup_memory()
-        model = load_target_model(scale=scale, gpu_fraction=frac)
-        summary = get_offload_summary(model, scale=scale)
-        metrics = measure_ttft_and_itl(model, prompts=prompts, decode_steps=decode_steps)
+        for mode in modes:
+            if mode == "pinned" and frac in (0.0, 1.0):
+                print(f"  [frac={frac:.2f}] pinned skipped: nothing is offloaded at this residency")
+                continue
+            cleanup_memory()
+            model, error = None, None
+            try:
+                model = load_target_model(scale=scale, gpu_fraction=frac, pin_offloaded=(mode == "pinned"))
+                summary = get_offload_summary(model, scale=scale)
+                metrics = measure_ttft_and_itl(model, prompts=prompts, decode_steps=decode_steps)
+            except Exception as exc:  # only pinned runs are allowed to fail softly
+                if mode != "pinned":
+                    raise
+                error = f"{type(exc).__name__}: {str(exc)[:300]}"
+            if error is not None:
+                # Freed only here, after the except block has dropped the traceback that kept the
+                # half-loaded model's frames (and its GPU memory) alive.
+                print(f"  [frac={frac:.2f}] pinned FAILED: {error}")
+                rows.append({"gpu_fraction": frac, "host_memory": mode, "error": error})
+                del model
+                cleanup_memory()
+                _save()
+                continue
 
-        row = {**summary, "gpu_fraction": frac, **metrics}
-        rows.append(row)
-        print(
-            f"  [frac={frac:.2f}] GPU Layers: {row['gpu_layers']}/{row['total_layers']} | "
-            f"Spill: {row['pcie_spill_mb_per_step']} MB | "
-            f"TTFT: {row['ttft_ms']} ms | ITL: {row['itl_ms']} ms/tok ({row['tokens_per_sec']} tok/s)"
-        )
-        del model
-        cleanup_memory()
+            row = {**summary, "gpu_fraction": frac, **metrics}
+            if modes != ["pageable"]:
+                row["host_memory"] = mode
+                row["pinned_mb"] = getattr(model, "_pinned_offload_mb", 0.0)
+            rows.append(row)
+            print(
+                f"  [frac={frac:.2f}{' ' + mode if modes != ['pageable'] else ''}] "
+                f"GPU Layers: {row['gpu_layers']}/{row['total_layers']} | "
+                f"Spill: {row['pcie_spill_mb_per_step']} MB | "
+                f"TTFT: {row['ttft_ms']} ms | ITL: {row['itl_ms']} ms/tok ({row['tokens_per_sec']} tok/s)"
+            )
+            del model
+            cleanup_memory()
+            _save()   # after every row, so a crash or OOM kill late in the sweep keeps the earlier rows
 
-    df = pd.DataFrame(rows)
-    if save_csv:
-        out_dir = get_project_root() / "results"
-        out_dir.mkdir(parents=True, exist_ok=True)
-        df.to_csv(out_dir / f"offload_sweep_{scale}.csv", index=False)
-    return df
+    _save()
+    return pd.DataFrame(rows)
 
 
 def profile_decode_bubbles(
@@ -118,10 +155,16 @@ def profile_decode_bubbles(
     profile_steps: int = 3,
     warmup_steps: int = 3,
     save_outputs: bool = True,
+    pinned: bool = False,
+    tag: str = "",
 ) -> Tuple[pd.DataFrame, str]:
     """
     Profiles steady-state offloaded decode steps using torch.profiler, exports a Perfetto trace,
     and decomposes wall-clock latency into PCIe H2D DMA, active GPU compute, and CPU hook overhead.
+
+    pinned: E2, offloaded weights in pinned host memory (see load_target_model).
+    tag: appended to the output names, e.g. "_pinned" -> trace_<scale>_frac<f>_pinned.json and
+    bubble_breakdown_<scale>_pinned.csv. The default "" keeps the Module A names.
     """
     hw = detect_hardware()
     if not hw.has_cuda:
@@ -130,7 +173,7 @@ def profile_decode_bubbles(
     set_deterministic_env()
     cleanup_memory()
 
-    model = load_target_model(scale=scale, gpu_fraction=gpu_fraction)
+    model = load_target_model(scale=scale, gpu_fraction=gpu_fraction, pin_offloaded=pinned)
     summary = get_offload_summary(model, scale=scale)
     prompts = load_eval_prompts(domain="wikitext", num_prompts=1)
     input_ids = prompts[:1].to(get_model_input_device(model))
@@ -223,13 +266,16 @@ def profile_decode_bubbles(
         "sm_idle_bubble_pct": round(wall_bubble_pct, 2),
         "effective_pcie_gbps": round(eff_gbps, 2),
     }])
+    if pinned or tag:
+        df["host_memory"] = "pinned" if pinned else "pageable"
+        df["pinned_mb"] = getattr(model, "_pinned_offload_mb", 0.0)
 
     if save_outputs:
         out_dir = get_project_root() / "results"
         out_dir.mkdir(parents=True, exist_ok=True)
-        trace_path = out_dir / f"trace_{scale}_frac{gpu_fraction}.json"
+        trace_path = out_dir / f"trace_{scale}_frac{gpu_fraction}{tag}.json"
         prof.export_chrome_trace(str(trace_path))
-        df.to_csv(out_dir / f"bubble_breakdown_{scale}.csv", index=False)
+        df.to_csv(out_dir / f"bubble_breakdown_{scale}{tag}.csv", index=False)
 
     top_events_table = key_avgs.table(sort_by="self_cuda_time_total", row_limit=10)
     del model

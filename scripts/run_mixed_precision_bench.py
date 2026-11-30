@@ -5,7 +5,7 @@ from src.profiling import run_mixed_precision_roofline
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Run Mixed-Precision, Pinned DMA & Blocked-Gamma Roofline Benchmark.")
-    parser.add_argument("--scale", choices=["proxy", "full"], default="full")
+    parser.add_argument("--scale", choices=["proxy", "full", "large"], default="full")
     args = parser.parse_args()
 
     df = run_mixed_precision_roofline(scale=args.scale, save_csv=True)

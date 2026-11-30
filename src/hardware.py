@@ -60,6 +60,11 @@ def cleanup_memory() -> None:
     gc.collect()
     if torch.cuda.is_available():
         torch.cuda.empty_cache()
+        # Also release pinned host blocks that PyTorch's host allocator keeps cached after the
+        # tensors are freed (E2 pins GBs of weights per model load). Private API, so guarded.
+        host_empty = getattr(torch._C, "_host_emptyCache", None)
+        if host_empty is not None:
+            host_empty()
         torch.cuda.synchronize()
 
 

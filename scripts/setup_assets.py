@@ -22,7 +22,7 @@ def prefetch_repo(repo_id: str) -> None:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Pre-fetch weights, build prompts, and run hardware verification.")
-    parser.add_argument("--scale", choices=["proxy", "full"], default="proxy")
+    parser.add_argument("--scale", choices=["proxy", "full", "large"], default="proxy")
     parser.add_argument("--rebuild-prompts", action="store_true")
     parser.add_argument("--download-only", action="store_true")
     parser.add_argument("--allow-fallback", action="store_true",

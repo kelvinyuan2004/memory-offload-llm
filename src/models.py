@@ -22,6 +22,15 @@ MODEL_CONFIGS: Dict[str, dict] = {
         "layer_fp16_mb": 402.65,   # 12 * 4096^2 * 2 bytes / 1e6
         "non_layer_fp16_mb": 830.0,
     },
+    "large": {
+        "target_id": "facebook/opt-13b",
+        "draft_id": "facebook/opt-125m",
+        "num_layers": 40,
+        "hidden_size": 5120,
+        "vocab_size": 50272,
+        "layer_fp16_mb": 629.15,   # 12 * 5120^2 * 2 bytes / 1e6
+        "non_layer_fp16_mb": 1050.0,
+    },
 }
 
 
@@ -89,11 +98,15 @@ def load_target_model(
     dtype: torch.dtype = torch.float16,
     enforce_vram_cap: bool = True,
     cpu_dtype: torch.dtype | None = None,
+    pin_offloaded: bool = False,
 ):
     """Loads the Target OPT model with a deterministic, hardware-safe GPU/CPU layer split.
 
     cpu_dtype: optional dtype override used ONLY for the pure-CPU baseline (gpu_fraction=0),
     e.g. torch.float32, because the i9-12900K has no native FP16 arithmetic.
+    pin_offloaded: E2. Moves the CPU-side weights of offloaded layers into pinned (page-locked)
+    host memory, so accelerate's per-forward host-to-GPU copies use the direct DMA path. Raises if
+    less than 90% of the expected offloaded bytes could be pinned. No effect when nothing is offloaded.
     """
     assert scale in MODEL_CONFIGS, f"Scale must be one of {list(MODEL_CONFIGS.keys())}"
     cfg = MODEL_CONFIGS[scale]
@@ -112,6 +125,24 @@ def load_target_model(
     )
     model.eval()
     _assert_dtype(model, dtype)
+
+    model._pinned_offload_mb = 0.0
+    if pin_offloaded:
+        cpu_layers = cfg["num_layers"] - num_gpu_layers
+        if num_gpu_layers == 0 or cpu_layers == 0:
+            print("  [Pinned] Nothing is offloaded at this residency; pin_offloaded has no effect.")
+        else:
+            from src.pinning import pin_offloaded_weights
+            stats = pin_offloaded_weights(model)
+            expected_mb = cpu_layers * cfg["layer_fp16_mb"]
+            if stats["pinned_mb"] < 0.9 * expected_mb:
+                raise RuntimeError(
+                    f"Pinned only {stats['pinned_mb']:.0f} MB of the expected {expected_mb:.0f} MB "
+                    f"of offloaded weights ({cpu_layers} layers); refusing to report this as a pinned run."
+                )
+            model._pinned_offload_mb = stats["pinned_mb"]
+            print(f"  [Pinned] {stats['pinned_mb']:.0f} MB of offloaded weights ({cpu_layers} layers) "
+                  f"now in page-locked host memory ({stats['tensors_pinned']} tensors).")
     return model
 
 

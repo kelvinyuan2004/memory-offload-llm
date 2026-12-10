@@ -1,0 +1,15 @@
+# RTX 4070 desktop (WSL2), 2026-11-28: pinned-memory cap test (run twice).
+# Raw terminal output, recovered from the session chat. 35 blocks x 32 MiB = 1,120 MiB pinned before the error.
+# A later single-allocation test is in rtx4070_wsl2.txt (2026-12-05): 1024 MiB OK, 1088 MiB failed.
+python - <<'EOF'
+import torch
+blocks = []
+try:
+    while len(blocks) < 320:
+        blocks.append(torch.empty(32 * 2**20, dtype=torch.uint8, pin_memory=True))
+    print("pinned 10 GiB without error")
+except RuntimeError as e:
+    print(f"pinned {len(blocks) * 32 / 1024:.2f} GiB in 32 MiB blocks, then: {str(e).splitlines()[0]}")
+EOF
+pinned 1.09 GiB in 32 MiB blocks, then: CUDA error: out of memory
+pinned 1.09 GiB in 32 MiB blocks, then: CUDA error: out of memory

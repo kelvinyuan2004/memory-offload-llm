@@ -1,0 +1,28 @@
+# RTX 4090 pod (RunPod, container d4eee35238d3), 2026-11-28: first probe of the host, before the main runs.
+# Raw terminal output, recovered from the session chat. Same copy probe as a100_pod.txt
+# (10 copies of a 512 MiB random buffer, pageable vs. pinned, GB/s = 1e9 bytes/s).
+# Table 2's RTX 4090 column instead comes from timed copies of OPT-13B's offloaded weights:
+# results/pod_rtx4090/logs/pod_large_20261129_0322/a_mixed.log
+
+$ nvidia-smi --query-gpu=name,pcie.link.gen.max,pcie.link.width.current,pcie.link.width.max --format=csv; free -g | head -2; nproc
+name, pcie.link.gen.max, pcie.link.width.current, pcie.link.width.max
+NVIDIA GeForce RTX 4090, 3, 16, 16
+               total        used        free      shared  buff/cache   available
+Mem:             251          22         134           0          96         229
+80
+
+# copy probe, run 1, unbound (first letter of the first line was lost when copying)
+pageable host-to-GPU   4.7 GB/s
+pinned   host-to-GPU   7.9 GB/s
+
+$ nvidia-smi topo -m
+        GPU0    CPU Affinity    NUMA Affinity   GPU NUMA ID
+GPU0     X      20-39,60-79     1               N/A
+
+# numactl --cpunodebind=1 --membind=1 was then tried, but the container refused memory policy:
+#   get_mempolicy: Operation not permitted / set_mempolicy: Operation not permitted / setting membind: Operation not permitted
+# copy probe, runs 2 and 3: bound to NUMA node 1 CPUs with taskset -c 20-39,60-79 (CPU binding only)
+pageable host-to-GPU   4.5 GB/s
+pinned   host-to-GPU   7.9 GB/s
+pageable host-to-GPU   4.4 GB/s
+pinned   host-to-GPU   7.9 GB/s

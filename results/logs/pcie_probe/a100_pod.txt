@@ -1,0 +1,25 @@
+# A100 80GB PCIe pod (RunPod, container dadbb59638dd): copy-bandwidth reference for Table 2 only.
+# Raw terminal output, recovered from the session chat; date not recorded.
+# The taskset CPU list is the same one used on the RTX 4090 host (its NUMA node 1).
+
+root@dadbb59638dd:/# nvidia-smi --query-gpu=name,pcie.link.gen.max,pcie.link.width.current --format=csv
+name, pcie.link.gen.max, pcie.link.width.current
+NVIDIA A100 80GB PCIe, 4, 16
+root@dadbb59638dd:/# for i in 1 2; do
+taskset -c 20-39,60-79 python - <<'EOF'
+import torch, time
+n = 512 * 2**20
+dev = torch.empty(n, dtype=torch.uint8, device="cuda")
+for name, pin in (("pageable", False), ("pinned", True)):
+    h = torch.randint(0, 255, (n,), dtype=torch.uint8)
+    h = h.pin_memory() if pin else h
+    dev.copy_(h); torch.cuda.synchronize(); t = time.perf_counter()
+    for _ in range(10): dev.copy_(h)
+    torch.cuda.synchronize()
+    print(f"{name:8s} host-to-GPU {10 * n / (time.perf_counter() - t) / 1e9:5.1f} GB/s")
+EOF
+done
+pageable host-to-GPU  23.1 GB/s
+pinned   host-to-GPU  26.7 GB/s
+pageable host-to-GPU  24.5 GB/s
+pinned   host-to-GPU  26.7 GB/s

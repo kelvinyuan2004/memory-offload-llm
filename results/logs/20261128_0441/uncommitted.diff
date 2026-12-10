@@ -1,0 +1,664 @@
+diff --git a/README.md b/README.md
+index 852d3c9..f93bc76 100644
+--- a/README.md
++++ b/README.md
+@@ -1,192 +1,192 @@
+-# Memory-Centric Systems & Offloading Strategies
+-
+-Empirical profiling and hardware-algorithm co-design for running oversized language models across the PCIe memory hierarchy. This repository evaluates **Mixed-Precision Weight Offloading** (reducing PCIe byte volume per step) and **Communication-Avoiding Blocked Speculative Verification** (transforming sequential PCIe-bound GEMV steps into batched BLAS-3 GEMM verification passes).
+-
+----
+-
+-## 1. Environment Setup
+-
+-Clone the repository, create the dedicated Conda environment (`memory-offload-llm`), and install the repository in editable mode (`pip install -e .`) so both CLI scripts and interactive notebooks can import `src` cleanly:
+-
+-```bash
+-git clone <YOUR_REPO_URL>
+-cd memory-offload-llm
+-
+-# 1. Create and activate the Python 3.11 environment
+-conda create --name memory-offload-llm python=3.11 -y
+-conda activate memory-offload-llm
+-
+-# 2. Install PyTorch 2.6 with CUDA 12.4 support FIRST
+-# (PyTorch >= 2.6.0 is required to load legacy .bin checkpoints securely;
+-#  2.6.0 is the exact version used for the reported results)
+-pip install "torch==2.6.0" torchvision torchaudio --index-url https://download.pytorch.org/whl/cu124
+-
+-# 3. Install repository dependencies and register `src` as an editable package
+-pip install -r requirements.txt
+-pip install -e .
+-```
+-
+-### Verify Hardware & PCIe Configuration
+-
+-Run the verification one-liner to confirm PyTorch sees your CUDA device:
+-
+-```bash
+-python -c "import torch, transformers, accelerate; print('Torch:', torch.__version__, '| CUDA:', torch.cuda.is_available(), '| Device:', torch.cuda.get_device_name(0) if torch.cuda.is_available() else 'None', '| VRAM (GB):', round(torch.cuda.get_device_properties(0).total_memory / 1e9, 2))"
+-```
+-
+-Check the GPU PCIe link generation and lane width:
+-
+-```bash
+-nvidia-smi --query-gpu=name,pcie.link.gen.max,pcie.link.gen.current,pcie.link.width.max,pcie.link.width.current --format=csv
+-```
+-
+-> **Note:** GPUs drop to a lower PCIe link generation when idle, so `pcie.link.gen.current` may read Gen1 at rest. Run the query while a benchmark is active to confirm Gen4 x16.
+-
+-> **WSL2 DNS Troubleshooting:** If `conda` or `pip` fails with `Temporary failure in name resolution` inside WSL2, reset the WSL DNS resolver with:
+-> `echo -e "nameserver 1.1.1.1\nnameserver 8.8.8.8" | sudo tee /etc/resolv.conf`
+-
+-> **WSL2 Memory Limit:** WSL2 caps Linux RAM below the host total by default. `--scale full` needs roughly 16 GB free inside WSL2 (the pure-CPU 0% run holds the entire 13.4 GB FP16 model in host RAM). If runs are killed or the sweep hangs at 0%, raise the limit in `%UserProfile%\.wslconfig` (e.g. `[wsl2]` / `memory=24GB`) and run `wsl --shutdown`.
+-
+----
+-
+-## 2. One-Command Asset Setup & Setup Verification
+-
+-All dataset tokenization, fixed-length prompt selection (`L_prefill = 128` tokens), and model weight caching are handled by `scripts/setup_assets.py`. To support both lightweight laptop development and full-scale GPU benchmarking without code changes, choose between two scales:
+-
+-| Scale Mode | Target Model | Draft Model (On-VRAM Predictor) | Total Disk / RAM Footprint | Intended Use |
+-| :--- | :--- | :--- | :--- | :--- |
+-| `--scale proxy` | `facebook/opt-1.3b` (24 layers) | `facebook/opt-125m` (12 layers) | ~2.8 GB | Fast local development, debugging speculative loops, or machines with limited disk/VRAM |
+-| `--scale full` | `facebook/opt-6.7b` (32 layers) | `facebook/opt-125m` (12 layers) | ~13.7 GB | Full hardware benchmarking on any larger GPU node (e.g., 12 GB+ VRAM, PCIe 4.0 x16) |
+-
+-Run the setup script for your target environment:
+-
+-For rapid development / laptop testing:
+-```bash
+-python scripts/setup_assets.py --scale proxy
+-```
+-
+-For full-scale benchmarking on any larger node:
+-```bash
+-python scripts/setup_assets.py --scale full
+-```
+-
+-What `setup_assets.py` does automatically:
+-1. Downloads the tokenizer and builds deterministic evaluation prompt tensors (`data/eval_prompts_128.pt` and domain-split `data/eval_prompts_by_domain.pt`, gitignored):
+-   * `"wikitext"`: 10 prose prompts from the WikiText-2 test split, **at most one paragraph per article**.
+-   * `"structured"`: 10 **distinct** Python prompts from HumanEval (`openai/openai_humaneval`), each window ending ~16 tokens into the function body so the continuation is real code.
+-   * The first build **requires internet access** to the HuggingFace Hub. If a download fails, the script stops with an error rather than silently substituting placeholder text. (`--allow-fallback` exists for offline smoke tests only; never report results built with it.)
+-   * Old prompt files without source metadata are rebuilt automatically; use `--rebuild-prompts` to force a rebuild.
+-2. Pre-fetches the Draft and Target PyTorch checkpoints into your local HuggingFace cache (skipping redundant network checks on subsequent runs).
+-3. Executes a hardware setup verification: checks both prompt domains contain distinct prompts, confirms models loaded in FP16, runs a 50%-GPU / 50%-CPU offloaded forward pass to verify `accelerate` hooks and device placement, and asserts the Draft and Target share a vocabulary (required for speculative verification).
+-
+----
+-
+-## 3. Repository Structure & Module Ownership
+-
+-```text
+-memory-offload-llm/
+-├── pyproject.toml                     # Editable package config (`pip install -e .`)
+-├── README.md                          # Setup instructions, architecture overview, and CLI usage
+-├── requirements.txt                   # Pinned Python dependencies
+-├── src/
+-│   ├── __init__.py
+-│   ├── hardware.py                    # Runtime GPU/VRAM introspection, seed controls & sync timers
+-│   ├── models.py                      # Deterministic device_map builder, VRAM guard & cached loaders
+-│   ├── dataset.py                     # Deterministic prompt dataset builder & domain loader
+-│   ├── profiling.py                   # Residency sweep, Perfetto bubble profiler & roofline engines
+-│   └── plotting.py                    # Reusable Matplotlib figure generators (Notebook + PDF/PNG)
+-├── scripts/
+-│   ├── setup_assets.py                # One-command model downloader, prompt builder & setup verification
+-│   ├── run_offload_sweep.py           # [Module A] GPU residency sweep (0%-75% at full scale) logging TTFT & ITL
+-│   ├── run_bubble_profiler.py         # [Module A] Exports torch.profiler Chrome trace & H2D stall metrics
+-│   ├── run_mixed_precision_bench.py   # [Module A] Pinned vs. Pageable DMA, INT8/INT4 & blocked-gamma bench
+-│   ├── run_speculative.py             # [Module B, in progress] Blocked GEMM speculative verification & gamma sweeps
+-│   ├── plot_figures.py                # Renders publication-ready PDF/PNG figures from results/*.csv
+-│   ├── plot_trace_timeline.py         # Renders the decode-step execution timeline (Fig. 2a) from the profiler trace
+-│   └── validate_results.py            # Provenance, physics & consistency checks on results/ before reporting
+-├── notebooks/
+-│   └── 01_offload_and_roofline_analysis.ipynb  # Interactive driver notebook for profiling & figures
+-├── data/                              # Pre-tokenized prompt tensors (populated by setup_assets.py)
+-└── results/                           # Output CSV logs, Perfetto traces (.json), and figures (.pdf/.png)
+-```
+-
+----
+-
+-## 4. Running Benchmarks & Interactive Notebooks
+-
+-All core benchmarking and plotting routines live in `src/` and can be driven either via the interactive Jupyter notebook (`notebooks/01_offload_and_roofline_analysis.ipynb`) or via the CLI wrappers in `scripts/`:
+-
+-```bash
+-# 1. Sweep GPU/CPU residency fractions (logs TTFT & Decode ITL, mean +/- std, to results/offload_sweep_<scale>.csv)
+-#    100% is not possible at full scale: OPT-6.7B (13.4 GB) exceeds 12 GB VRAM, so the VRAM guard caps it.
+-python scripts/run_offload_sweep.py --scale full --fractions 0.0 0.25 0.5 0.75 --num-prompts 10 --decode-steps 16
+-
+-# 2. Capture Perfetto Chrome trace (.json) & PCIe H2D compute bubble breakdown
+-python scripts/run_bubble_profiler.py --scale full --gpu-fraction 0.5 --steps 3
+-
+-# 3. Benchmark Pinned vs. Pageable DMA, Mixed-Precision (FP16/INT8/INT4) & Blocked Verification (gamma)
+-#    NOTE: this is a single-layer microbenchmark (no accelerate hooks) extrapolated to 16 offloaded layers;
+-#    its absolute times are NOT comparable to the end-to-end decode ITL from step 1.
+-python scripts/run_mixed_precision_bench.py --scale full
+-
+-# 4. Generate publication-ready PDF & PNG figures from logged CSVs
+-python scripts/plot_figures.py --scale full
+-
+-# 5. Render the decode-step execution timeline (CPU host thread vs. GPU stream) from the trace of step 2
+-python scripts/plot_trace_timeline.py --scale full --gpu-fraction 0.5
+-
+-# 6. Check provenance, physical plausibility & cross-run consistency before quoting any number
+-python scripts/validate_results.py --scale full
+-```
+-
+-Every benchmark script also writes `results/<name>_meta.json` recording the exact arguments, library versions, CPU thread count, GPU name, WSL2 status, and prompt sources used for that CSV. Commit these alongside the CSVs.
+-
+-| Output (in `results/`) | Produced by | Contents |
+-| :--- | :--- | :--- |
+-| `fig1_offload_scaling_<scale>.pdf/.png` | `plot_figures.py` | Prefill vs. decode latency across GPU residency, with ratios to the pure-CPU baseline |
+-| `fig2_mixed_precision_roofline_<scale>.pdf/.png` | `plot_figures.py` | Pinned vs. pageable, FP16/INT8/INT4 step breakdown; verification cost vs. block size gamma |
+-| `fig2a_decode_timeline_<scale>.pdf/.png` | `plot_trace_timeline.py` | Execution timeline of one decode step: GPU-resident layers, then offloaded layers, with measured copy share and GPU idle time. Kernels shorter than 0.12 ms are drawn at 0.12 ms so they remain visible. |
+-| `trace_<scale>_frac<f>.json` | `run_bubble_profiler.py` | Raw Chrome trace; open in https://ui.perfetto.dev (W/S zoom, A/D pan) |
+-
+-All figures share one color meaning: **blue = GPU work, orange = PCIe host→GPU copies, aqua = CPU work**.
+-
+-> **Large files:** the Chrome trace can be tens to hundreds of MB. GitHub rejects files over 100 MB, so check its size before committing; if it is large, keep it out of git (`.gitignore`) or use Git LFS, and commit the figure and CSVs instead.
+-
+-### Reproducing the Reported Results
+-
+-The numbers in the report were collected on the reference testbed below. Absolute latencies depend on the GPU, PCIe link, host memory, and OS. On different hardware, expect the same *trends* (prefill speedup, decode slower than pure CPU, pinned > pageable, latency roughly flat in gamma), but not the same milliseconds.
+-
+-| Component | Reference Testbed |
+-| :--- | :--- |
+-| GPU | NVIDIA GeForce RTX 4070 (12 GB GDDR6X), PCIe 4.0 x16 |
+-| CPU | Intel Core i9-12900K (benchmarks use 8 PyTorch CPU threads) |
+-| Host RAM | `<fill in: capacity, DDR4/DDR5, speed>` |
+-| OS | Windows + WSL2 (kernel 6.18.58.1-microsoft-standard-WSL2, `<fill in: Ubuntu version>`), NVIDIA driver `<fill in>` |
+-| Software | Python 3.11, PyTorch 2.6.0+cu124, transformers 5.23.0; see `requirements.txt` and `results/*_meta.json` |
+-| Measured links | Pinned host→GPU 19.8 GB/s, pageable 9.0–9.4 GB/s (PCIe 4.0 x16 theoretical: 31.5 GB/s) |
+-
+-Run order (the sweep depends on the prompts; the other benchmarks do not):
+-1. `python scripts/setup_assets.py --scale full`
+-2. The six commands above, in order. Keep the machine idle (no video playback or games): background load measurably lowers transfer bandwidth (~4% in our tests).
+-
+-Approximate runtimes on the reference testbed: residency sweep ~20 min, bubble profiler ~5 min, mixed-precision benchmark ~5 min (mostly model loading); figures and validation take seconds.
+-
+-> **Benchmark pitfall:** host buffers used for transfer benchmarks must hold real data. Untouched pageable buffers (`torch.empty`, never written) inflated pageable bandwidth by ~1.4× in our tests (11.2–11.9 vs. 8.0–8.4 GB/s), most likely because unwritten pages are backed by the OS zero page; pinned bandwidth was unaffected. `benchmark_layer_offload_config()` therefore fills host weights with random data first.
+-
+-> **Combining Module A and Module B results:** only compare or combine numbers measured **on the same machine**. In particular, the autoregressive (gamma = 0) baseline for speculative-decoding speedups must be measured with the same offloaded model setup and hardware as the speculative runs, using the end-to-end decode ITL from step 1, not the microbenchmark from step 3.
+-
+-To explore results interactively in JupyterLab or VS Code:
+-
+-```bash
+-jupyter lab notebooks/01_offload_and_roofline_analysis.ipynb
+-```
+-
+----
+-
+-## 5. Reproducibility & Hardware Controls
+-
+-To ensure consistent measurements across devices without device-specific hardcoding:
+-* **Dynamic VRAM Guard & Ground-Truth Layer Mapping (`src/hardware.py`, `src/models.py`):** Instead of relying on dynamic `max_memory` heuristics, `build_opt_device_map()` pins exact decoder layer indices (`0` to `K-1` on GPU, `K` to `L-1` on CPU), while `resolve_safe_gpu_layers()` inspects available physical VRAM at runtime to prevent silent OS shared-memory driver paging. At `--scale full` (`opt-6.7b`), each FP16 decoder layer is ~402.65 MB, guaranteeing exact and repeatable PCIe transfer volumes.
+-* **Offline-First Execution:** Once `scripts/setup_assets.py` completes, all model and prompt loaders resolve strictly from local disk caches first, avoiding network jitter during latency sweeps.
+-* **Controlled Host Execution:** Benchmark runs lock random seeds, synchronize CUDA streams around timed windows, run untimed warm-up passes before measuring, and fix the PyTorch CPU thread count (`torch.set_num_threads(8)`). Thread-to-core placement (Performance vs. Efficiency cores on hybrid Intel CPUs) is left to the OS and is not controlled.
++# Memory-Centric Systems & Offloading Strategies
++
++Empirical profiling and hardware-algorithm co-design for running oversized language models across the PCIe memory hierarchy. This repository evaluates **Mixed-Precision Weight Offloading** (reducing PCIe byte volume per step) and **Communication-Avoiding Blocked Speculative Verification** (transforming sequential PCIe-bound GEMV steps into batched BLAS-3 GEMM verification passes).
++
++---
++
++## 1. Environment Setup
++
++Clone the repository, create the dedicated Conda environment (`memory-offload-llm`), and install the repository in editable mode (`pip install -e .`) so both CLI scripts and interactive notebooks can import `src` cleanly:
++
++```bash
++git clone <YOUR_REPO_URL>
++cd memory-offload-llm
++
++# 1. Create and activate the Python 3.11 environment
++conda create --name memory-offload-llm python=3.11 -y
++conda activate memory-offload-llm
++
++# 2. Install PyTorch 2.6 with CUDA 12.4 support FIRST
++# (PyTorch >= 2.6.0 is required to load legacy .bin checkpoints securely;
++#  2.6.0 is the exact version used for the reported results)
++pip install "torch==2.6.0" torchvision torchaudio --index-url https://download.pytorch.org/whl/cu124
++
++# 3. Install repository dependencies and register `src` as an editable package
++pip install -r requirements.txt
++pip install -e .
++```
++
++### Verify Hardware & PCIe Configuration
++
++Run the verification one-liner to confirm PyTorch sees your CUDA device:
++
++```bash
++python -c "import torch, transformers, accelerate; print('Torch:', torch.__version__, '| CUDA:', torch.cuda.is_available(), '| Device:', torch.cuda.get_device_name(0) if torch.cuda.is_available() else 'None', '| VRAM (GB):', round(torch.cuda.get_device_properties(0).total_memory / 1e9, 2))"
++```
++
++Check the GPU PCIe link generation and lane width:
++
++```bash
++nvidia-smi --query-gpu=name,pcie.link.gen.max,pcie.link.gen.current,pcie.link.width.max,pcie.link.width.current --format=csv
++```
++
++> **Note:** GPUs drop to a lower PCIe link generation when idle, so `pcie.link.gen.current` may read Gen1 at rest. Run the query while a benchmark is active to confirm Gen4 x16.
++
++> **WSL2 DNS Troubleshooting:** If `conda` or `pip` fails with `Temporary failure in name resolution` inside WSL2, reset the WSL DNS resolver with:
++> `echo -e "nameserver 1.1.1.1\nnameserver 8.8.8.8" | sudo tee /etc/resolv.conf`
++
++> **WSL2 Memory Limit:** WSL2 caps Linux RAM below the host total by default. `--scale full` needs roughly 16 GB free inside WSL2 (the pure-CPU 0% run holds the entire 13.4 GB FP16 model in host RAM). If runs are killed or the sweep hangs at 0%, raise the limit in `%UserProfile%\.wslconfig` (e.g. `[wsl2]` / `memory=24GB`) and run `wsl --shutdown`.
++
++---
++
++## 2. One-Command Asset Setup & Setup Verification
++
++All dataset tokenization, fixed-length prompt selection (`L_prefill = 128` tokens), and model weight caching are handled by `scripts/setup_assets.py`. To support both lightweight laptop development and full-scale GPU benchmarking without code changes, choose between two scales:
++
++| Scale Mode | Target Model | Draft Model (On-VRAM Predictor) | Total Disk / RAM Footprint | Intended Use |
++| :--- | :--- | :--- | :--- | :--- |
++| `--scale proxy` | `facebook/opt-1.3b` (24 layers) | `facebook/opt-125m` (12 layers) | ~2.8 GB | Fast local development, debugging speculative loops, or machines with limited disk/VRAM |
++| `--scale full` | `facebook/opt-6.7b` (32 layers) | `facebook/opt-125m` (12 layers) | ~13.7 GB | Full hardware benchmarking on any larger GPU node (e.g., 12 GB+ VRAM, PCIe 4.0 x16) |
++
++Run the setup script for your target environment:
++
++For rapid development / laptop testing:
++```bash
++python scripts/setup_assets.py --scale proxy
++```
++
++For full-scale benchmarking on any larger node:
++```bash
++python scripts/setup_assets.py --scale full
++```
++
++What `setup_assets.py` does automatically:
++1. Downloads the tokenizer and builds deterministic evaluation prompt tensors (`data/eval_prompts_128.pt` and domain-split `data/eval_prompts_by_domain.pt`, gitignored):
++   * `"wikitext"`: 10 prose prompts from the WikiText-2 test split, **at most one paragraph per article**.
++   * `"structured"`: 10 **distinct** Python prompts from HumanEval (`openai/openai_humaneval`), each window ending ~16 tokens into the function body so the continuation is real code.
++   * The first build **requires internet access** to the HuggingFace Hub. If a download fails, the script stops with an error rather than silently substituting placeholder text. (`--allow-fallback` exists for offline smoke tests only; never report results built with it.)
++   * Old prompt files without source metadata are rebuilt automatically; use `--rebuild-prompts` to force a rebuild.
++2. Pre-fetches the Draft and Target PyTorch checkpoints into your local HuggingFace cache (skipping redundant network checks on subsequent runs).
++3. Executes a hardware setup verification: checks both prompt domains contain distinct prompts, confirms models loaded in FP16, runs a 50%-GPU / 50%-CPU offloaded forward pass to verify `accelerate` hooks and device placement, and asserts the Draft and Target share a vocabulary (required for speculative verification).
++
++---
++
++## 3. Repository Structure & Module Ownership
++
++```text
++memory-offload-llm/
++├── pyproject.toml                     # Editable package config (`pip install -e .`)
++├── README.md                          # Setup instructions, architecture overview, and CLI usage
++├── requirements.txt                   # Pinned Python dependencies
++├── src/
++│   ├── __init__.py
++│   ├── hardware.py                    # Runtime GPU/VRAM introspection, seed controls & sync timers
++│   ├── models.py                      # Deterministic device_map builder, VRAM guard & cached loaders
++│   ├── dataset.py                     # Deterministic prompt dataset builder & domain loader
++│   ├── profiling.py                   # Residency sweep, Perfetto bubble profiler & roofline engines
++│   └── plotting.py                    # Reusable Matplotlib figure generators (Notebook + PDF/PNG)
++├── scripts/
++│   ├── setup_assets.py                # One-command model downloader, prompt builder & setup verification
++│   ├── run_offload_sweep.py           # [Module A] GPU residency sweep (0%-75% at full scale) logging TTFT & ITL
++│   ├── run_bubble_profiler.py         # [Module A] Exports torch.profiler Chrome trace & H2D stall metrics
++│   ├── run_mixed_precision_bench.py   # [Module A] Pinned vs. Pageable DMA, INT8/INT4 & blocked-gamma bench
++│   ├── run_speculative.py             # [Module B, in progress] Blocked GEMM speculative verification & gamma sweeps
++│   ├── plot_figures.py                # Renders publication-ready PDF/PNG figures from results/*.csv
++│   ├── plot_trace_timeline.py         # Renders the decode-step execution timeline (Fig. 2a) from the profiler trace
++│   └── validate_results.py            # Provenance, physics & consistency checks on results/ before reporting
++├── notebooks/
++│   └── 01_offload_and_roofline_analysis.ipynb  # Interactive driver notebook for profiling & figures
++├── data/                              # Pre-tokenized prompt tensors (populated by setup_assets.py)
++└── results/                           # Output CSV logs, Perfetto traces (.json), and figures (.pdf/.png)
++```
++
++---
++
++## 4. Running Benchmarks & Interactive Notebooks
++
++All core benchmarking and plotting routines live in `src/` and can be driven either via the interactive Jupyter notebook (`notebooks/01_offload_and_roofline_analysis.ipynb`) or via the CLI wrappers in `scripts/`:
++
++```bash
++# 1. Sweep GPU/CPU residency fractions (logs TTFT & Decode ITL, mean +/- std, to results/offload_sweep_<scale>.csv)
++#    100% is not possible at full scale: OPT-6.7B (13.4 GB) exceeds 12 GB VRAM, so the VRAM guard caps it.
++python scripts/run_offload_sweep.py --scale full --fractions 0.0 0.25 0.5 0.75 --num-prompts 10 --decode-steps 16
++
++# 2. Capture Perfetto Chrome trace (.json) & PCIe H2D compute bubble breakdown
++python scripts/run_bubble_profiler.py --scale full --gpu-fraction 0.5 --steps 3
++
++# 3. Benchmark Pinned vs. Pageable DMA, Mixed-Precision (FP16/INT8/INT4) & Blocked Verification (gamma)
++#    NOTE: this is a single-layer microbenchmark (no accelerate hooks) extrapolated to 16 offloaded layers;
++#    its absolute times are NOT comparable to the end-to-end decode ITL from step 1.
++python scripts/run_mixed_precision_bench.py --scale full
++
++# 4. Generate publication-ready PDF & PNG figures from logged CSVs
++python scripts/plot_figures.py --scale full
++
++# 5. Render the decode-step execution timeline (CPU host thread vs. GPU stream) from the trace of step 2
++python scripts/plot_trace_timeline.py --scale full --gpu-fraction 0.5
++
++# 6. Check provenance, physical plausibility & cross-run consistency before quoting any number
++python scripts/validate_results.py --scale full
++```
++
++Every benchmark script also writes `results/<name>_meta.json` recording the exact arguments, library versions, CPU thread count, GPU name, WSL2 status, and prompt sources used for that CSV. Commit these alongside the CSVs.
++
++| Output (in `results/`) | Produced by | Contents |
++| :--- | :--- | :--- |
++| `fig1_offload_scaling_<scale>.pdf/.png` | `plot_figures.py` | Prefill vs. decode latency across GPU residency, with ratios to the pure-CPU baseline |
++| `fig2_mixed_precision_roofline_<scale>.pdf/.png` | `plot_figures.py` | Pinned vs. pageable, FP16/INT8/INT4 step breakdown; verification cost vs. block size gamma |
++| `fig2a_decode_timeline_<scale>.pdf/.png` | `plot_trace_timeline.py` | Execution timeline of one decode step: GPU-resident layers, then offloaded layers, with measured copy share and GPU idle time. Kernels shorter than 0.12 ms are drawn at 0.12 ms so they remain visible. |
++| `trace_<scale>_frac<f>.json` | `run_bubble_profiler.py` | Raw Chrome trace; open in https://ui.perfetto.dev (W/S zoom, A/D pan) |
++
++All figures share one color meaning: **blue = GPU work, orange = PCIe host→GPU copies, aqua = CPU work**.
++
++> **Large files:** the Chrome trace can be tens to hundreds of MB. GitHub rejects files over 100 MB, so check its size before committing; if it is large, keep it out of git (`.gitignore`) or use Git LFS, and commit the figure and CSVs instead.
++
++### Reproducing the Reported Results
++
++The numbers in the report were collected on the reference testbed below. Absolute latencies depend on the GPU, PCIe link, host memory, and OS. On different hardware, expect the same *trends* (prefill speedup, decode slower than pure CPU, pinned > pageable, latency roughly flat in gamma), but not the same milliseconds.
++
++| Component | Reference Testbed |
++| :--- | :--- |
++| GPU | NVIDIA GeForce RTX 4070 (12 GB GDDR6X), PCIe 4.0 x16 |
++| CPU | Intel Core i9-12900K (benchmarks use 8 PyTorch CPU threads) |
++| Host RAM | `<fill in: capacity, DDR4/DDR5, speed>` |
++| OS | Windows + WSL2 (kernel 6.18.58.1-microsoft-standard-WSL2, `<fill in: Ubuntu version>`), NVIDIA driver `<fill in>` |
++| Software | Python 3.11, PyTorch 2.6.0+cu124, transformers 5.23.0; see `requirements.txt` and `results/*_meta.json` |
++| Measured links | Pinned host→GPU 19.8 GB/s, pageable 9.0–9.4 GB/s (PCIe 4.0 x16 theoretical: 31.5 GB/s) |
++
++Run order (the sweep depends on the prompts; the other benchmarks do not):
++1. `python scripts/setup_assets.py --scale full`
++2. The six commands above, in order. Keep the machine idle (no video playback or games): background load measurably lowers transfer bandwidth (~4% in our tests).
++
++Approximate runtimes on the reference testbed: residency sweep ~20 min, bubble profiler ~5 min, mixed-precision benchmark ~5 min (mostly model loading); figures and validation take seconds.
++
++> **Benchmark pitfall:** host buffers used for transfer benchmarks must hold real data. Untouched pageable buffers (`torch.empty`, never written) inflated pageable bandwidth by ~1.4× in our tests (11.2–11.9 vs. 8.0–8.4 GB/s), most likely because unwritten pages are backed by the OS zero page; pinned bandwidth was unaffected. `benchmark_layer_offload_config()` therefore fills host weights with random data first.
++
++> **Combining Module A and Module B results:** only compare or combine numbers measured **on the same machine**. In particular, the autoregressive (gamma = 0) baseline for speculative-decoding speedups must be measured with the same offloaded model setup and hardware as the speculative runs, using the end-to-end decode ITL from step 1, not the microbenchmark from step 3.
++
++To explore results interactively in JupyterLab or VS Code:
++
++```bash
++jupyter lab notebooks/01_offload_and_roofline_analysis.ipynb
++```
++
++---
++
++## 5. Reproducibility & Hardware Controls
++
++To ensure consistent measurements across devices without device-specific hardcoding:
++* **Dynamic VRAM Guard & Ground-Truth Layer Mapping (`src/hardware.py`, `src/models.py`):** Instead of relying on dynamic `max_memory` heuristics, `build_opt_device_map()` pins exact decoder layer indices (`0` to `K-1` on GPU, `K` to `L-1` on CPU), while `resolve_safe_gpu_layers()` inspects available physical VRAM at runtime to prevent silent OS shared-memory driver paging. At `--scale full` (`opt-6.7b`), each FP16 decoder layer is ~402.65 MB, guaranteeing exact and repeatable PCIe transfer volumes.
++* **Offline-First Execution:** Once `scripts/setup_assets.py` completes, all model and prompt loaders resolve strictly from local disk caches first, avoiding network jitter during latency sweeps.
++* **Controlled Host Execution:** Benchmark runs lock random seeds, synchronize CUDA streams around timed windows, run untimed warm-up passes before measuring, and fix the PyTorch CPU thread count (`torch.set_num_threads(8)`). Thread-to-core placement (Performance vs. Efficiency cores on hybrid Intel CPUs) is left to the OS and is not controlled.
+ * **Pure-CPU Baseline Precision:** The 0% GPU baseline runs in FP16. CPUs without native FP16 arithmetic (including the i9-12900K) execute FP16 math on a slower path, which mainly penalizes compute-bound prefill; memory-bound decode is largely unaffected.
+\ No newline at end of file
+diff --git a/scripts/run_bubble_profiler.py b/scripts/run_bubble_profiler.py
+index 0993699..e3e45c1 100644
+--- a/scripts/run_bubble_profiler.py
++++ b/scripts/run_bubble_profiler.py
+@@ -8,17 +8,26 @@ def main() -> None:
+     parser.add_argument("--scale", choices=["proxy", "full"], default="proxy")
+     parser.add_argument("--gpu-fraction", type=float, default=0.5)
+     parser.add_argument("--steps", type=int, default=3)
++    parser.add_argument("--host-memory", nargs="+", choices=["pageable", "pinned"], default=["pageable"],
++                        help="E2: 'pageable pinned' profiles both in this session, writing "
++                             "trace_<scale>_frac<f>_<mode>.json and bubble_breakdown_<scale>_<mode>.csv.")
+     args = parser.parse_args()
+ 
+-    df, top_events = profile_decode_bubbles(
+-        scale=args.scale,
+-        gpu_fraction=args.gpu_fraction,
+-        profile_steps=args.steps,
+-        save_outputs=True,
+-    )
+-    print("\n" + df.to_string(index=False))
+-    print("\nTop 10 CUDA Events by Device Time:\n" + top_events)
+-    save_run_metadata(f"bubble_breakdown_{args.scale}", vars(args))
++    # Default (pageable only) keeps the Module A output names; E2 tags every output with its mode.
++    tagged = args.host_memory != ["pageable"]
++    for mode in args.host_memory:
++        tag = f"_{mode}" if tagged else ""
++        df, top_events = profile_decode_bubbles(
++            scale=args.scale,
++            gpu_fraction=args.gpu_fraction,
++            profile_steps=args.steps,
++            save_outputs=True,
++            pinned=(mode == "pinned"),
++            tag=tag,
++        )
++        print(f"\n=== {mode} ===\n" + df.to_string(index=False))
++        print("\nTop 10 CUDA Events by Device Time:\n" + top_events)
++        save_run_metadata(f"bubble_breakdown_{args.scale}{tag}", vars(args))
+ 
+ 
+ if __name__ == "__main__":
+diff --git a/scripts/run_offload_sweep.py b/scripts/run_offload_sweep.py
+index 60e9072..255bc38 100644
+--- a/scripts/run_offload_sweep.py
++++ b/scripts/run_offload_sweep.py
+@@ -9,6 +9,9 @@ def main() -> None:
+     parser.add_argument("--fractions", type=float, nargs="+", default=None)
+     parser.add_argument("--num-prompts", type=int, default=10)
+     parser.add_argument("--decode-steps", type=int, default=16)
++    parser.add_argument("--host-memory", nargs="+", choices=["pageable", "pinned"], default=["pageable"],
++                        help="E2: 'pageable pinned' measures both back to back at every fraction in this "
++                             "session and writes offload_sweep_<scale>_pinned_vs_pageable.csv.")
+     args = parser.parse_args()
+ 
+     df = run_residency_sweep(
+@@ -17,9 +20,11 @@ def main() -> None:
+         num_prompts=args.num_prompts,
+         decode_steps=args.decode_steps,
+         save_csv=True,
++        host_memory=args.host_memory,
+     )
+     print("\n" + df.to_string(index=False))
+-    save_run_metadata(f"offload_sweep_{args.scale}", vars(args))
++    name = f"offload_sweep_{args.scale}" + ("" if args.host_memory == ["pageable"] else "_pinned_vs_pageable")
++    save_run_metadata(name, vars(args))
+ 
+ 
+ if __name__ == "__main__":
+diff --git a/src/hardware.py b/src/hardware.py
+index 2ff2b3e..5729735 100644
+--- a/src/hardware.py
++++ b/src/hardware.py
+@@ -60,6 +60,11 @@ def cleanup_memory() -> None:
+     gc.collect()
+     if torch.cuda.is_available():
+         torch.cuda.empty_cache()
++        # Also release pinned host blocks that PyTorch's host allocator keeps cached after the
++        # tensors are freed (E2 pins GBs of weights per model load). Private API, so guarded.
++        host_empty = getattr(torch._C, "_host_emptyCache", None)
++        if host_empty is not None:
++            host_empty()
+         torch.cuda.synchronize()
+ 
+ 
+diff --git a/src/models.py b/src/models.py
+index 22e5c7c..df416cb 100644
+--- a/src/models.py
++++ b/src/models.py
+@@ -89,11 +89,15 @@ def load_target_model(
+     dtype: torch.dtype = torch.float16,
+     enforce_vram_cap: bool = True,
+     cpu_dtype: torch.dtype | None = None,
++    pin_offloaded: bool = False,
+ ):
+     """Loads the Target OPT model with a deterministic, hardware-safe GPU/CPU layer split.
+ 
+     cpu_dtype: optional dtype override used ONLY for the pure-CPU baseline (gpu_fraction=0),
+     e.g. torch.float32, because the i9-12900K has no native FP16 arithmetic.
++    pin_offloaded: E2. Moves the CPU-side weights of offloaded layers into pinned (page-locked)
++    host memory, so accelerate's per-forward host-to-GPU copies use the direct DMA path. Raises if
++    less than 90% of the expected offloaded bytes could be pinned. No effect when nothing is offloaded.
+     """
+     assert scale in MODEL_CONFIGS, f"Scale must be one of {list(MODEL_CONFIGS.keys())}"
+     cfg = MODEL_CONFIGS[scale]
+@@ -112,6 +116,24 @@ def load_target_model(
+     )
+     model.eval()
+     _assert_dtype(model, dtype)
++
++    model._pinned_offload_mb = 0.0
++    if pin_offloaded:
++        cpu_layers = cfg["num_layers"] - num_gpu_layers
++        if num_gpu_layers == 0 or cpu_layers == 0:
++            print("  [Pinned] Nothing is offloaded at this residency; pin_offloaded has no effect.")
++        else:
++            from src.pinning import pin_offloaded_weights
++            stats = pin_offloaded_weights(model)
++            expected_mb = cpu_layers * cfg["layer_fp16_mb"]
++            if stats["pinned_mb"] < 0.9 * expected_mb:
++                raise RuntimeError(
++                    f"Pinned only {stats['pinned_mb']:.0f} MB of the expected {expected_mb:.0f} MB "
++                    f"of offloaded weights ({cpu_layers} layers); refusing to report this as a pinned run."
++                )
++            model._pinned_offload_mb = stats["pinned_mb"]
++            print(f"  [Pinned] {stats['pinned_mb']:.0f} MB of offloaded weights ({cpu_layers} layers) "
++                  f"now in page-locked host memory ({stats['tensors_pinned']} tensors).")
+     return model
+ 
+ 
+diff --git a/src/profiling.py b/src/profiling.py
+index 45eaa68..1479474 100644
+--- a/src/profiling.py
++++ b/src/profiling.py
+@@ -72,8 +72,18 @@ def run_residency_sweep(
+     num_prompts: int = 10,
+     decode_steps: int = 16,
+     save_csv: bool = True,
++    host_memory: Iterable[str] = ("pageable",),
+ ) -> pd.DataFrame:
+-    """Sweeps GPU residency fractions and returns a DataFrame of Prefill TTFT and Decode ITL."""
++    """Sweeps GPU residency fractions and returns a DataFrame of Prefill TTFT and Decode ITL.
++
++    host_memory: ("pageable",) is the Module A sweep (results/offload_sweep_<scale>.csv). E2 passes
++    ("pageable", "pinned"): at each fraction both are measured back to back in this one session and
++    written to results/offload_sweep_<scale>_pinned_vs_pageable.csv with a host_memory column.
++    Fractions with nothing offloaded (0 and 1) are skipped for "pinned". A pinned load that fails
++    (e.g. WSL2's pinned-memory limit) is logged as an error row instead of ending the sweep.
++    """
++    modes = list(host_memory)
++    assert modes and all(m in ("pageable", "pinned") for m in modes), f"bad host_memory {modes}"
+     set_deterministic_env()
+     hw = detect_hardware()
+ 
+@@ -87,29 +97,56 @@ def run_residency_sweep(
+ 
+     prompts = load_eval_prompts(domain="wikitext", num_prompts=num_prompts)
+     rows = []
++    name = f"offload_sweep_{scale}.csv" if modes == ["pageable"] else f"offload_sweep_{scale}_pinned_vs_pageable.csv"
+ 
+-    for frac in fractions:
+-        cleanup_memory()
+-        model = load_target_model(scale=scale, gpu_fraction=frac)
+-        summary = get_offload_summary(model, scale=scale)
+-        metrics = measure_ttft_and_itl(model, prompts=prompts, decode_steps=decode_steps)
+-
+-        row = {**summary, "gpu_fraction": frac, **metrics}
+-        rows.append(row)
+-        print(
+-            f"  [frac={frac:.2f}] GPU Layers: {row['gpu_layers']}/{row['total_layers']} | "
+-            f"Spill: {row['pcie_spill_mb_per_step']} MB | "
+-            f"TTFT: {row['ttft_ms']} ms | ITL: {row['itl_ms']} ms/tok ({row['tokens_per_sec']} tok/s)"
+-        )
+-        del model
+-        cleanup_memory()
++    def _save() -> None:
++        if save_csv and rows:
++            out_dir = get_project_root() / "results"
++            out_dir.mkdir(parents=True, exist_ok=True)
++            pd.DataFrame(rows).to_csv(out_dir / name, index=False)
+ 
+-    df = pd.DataFrame(rows)
+-    if save_csv:
+-        out_dir = get_project_root() / "results"
+-        out_dir.mkdir(parents=True, exist_ok=True)
+-        df.to_csv(out_dir / f"offload_sweep_{scale}.csv", index=False)
+-    return df
++    for frac in fractions:
++        for mode in modes:
++            if mode == "pinned" and frac in (0.0, 1.0):
++                print(f"  [frac={frac:.2f}] pinned skipped: nothing is offloaded at this residency")
++                continue
++            cleanup_memory()
++            model, error = None, None
++            try:
++                model = load_target_model(scale=scale, gpu_fraction=frac, pin_offloaded=(mode == "pinned"))
++                summary = get_offload_summary(model, scale=scale)
++                metrics = measure_ttft_and_itl(model, prompts=prompts, decode_steps=decode_steps)
++            except Exception as exc:  # only pinned runs are allowed to fail softly
++                if mode != "pinned":
++                    raise
++                error = f"{type(exc).__name__}: {str(exc)[:300]}"
++            if error is not None:
++                # Freed only here, after the except block has dropped the traceback that kept the
++                # half-loaded model's frames (and its GPU memory) alive.
++                print(f"  [frac={frac:.2f}] pinned FAILED: {error}")
++                rows.append({"gpu_fraction": frac, "host_memory": mode, "error": error})
++                del model
++                cleanup_memory()
++                _save()
++                continue
++
++            row = {**summary, "gpu_fraction": frac, **metrics}
++            if modes != ["pageable"]:
++                row["host_memory"] = mode
++                row["pinned_mb"] = getattr(model, "_pinned_offload_mb", 0.0)
++            rows.append(row)
++            print(
++                f"  [frac={frac:.2f}{' ' + mode if modes != ['pageable'] else ''}] "
++                f"GPU Layers: {row['gpu_layers']}/{row['total_layers']} | "
++                f"Spill: {row['pcie_spill_mb_per_step']} MB | "
++                f"TTFT: {row['ttft_ms']} ms | ITL: {row['itl_ms']} ms/tok ({row['tokens_per_sec']} tok/s)"
++            )
++            del model
++            cleanup_memory()
++            _save()   # after every row, so a crash or OOM kill late in the sweep keeps the earlier rows
++
++    _save()
++    return pd.DataFrame(rows)
+ 
+ 
+ def profile_decode_bubbles(
+@@ -118,10 +155,16 @@ def profile_decode_bubbles(
+     profile_steps: int = 3,
+     warmup_steps: int = 3,
+     save_outputs: bool = True,
++    pinned: bool = False,
++    tag: str = "",
+ ) -> Tuple[pd.DataFrame, str]:
+     """
+     Profiles steady-state offloaded decode steps using torch.profiler, exports a Perfetto trace,
+     and decomposes wall-clock latency into PCIe H2D DMA, active GPU compute, and CPU hook overhead.
++
++    pinned: E2, offloaded weights in pinned host memory (see load_target_model).
++    tag: appended to the output names, e.g. "_pinned" -> trace_<scale>_frac<f>_pinned.json and
++    bubble_breakdown_<scale>_pinned.csv. The default "" keeps the Module A names.
+     """
+     hw = detect_hardware()
+     if not hw.has_cuda:
+@@ -130,7 +173,7 @@ def profile_decode_bubbles(
+     set_deterministic_env()
+     cleanup_memory()
+ 
+-    model = load_target_model(scale=scale, gpu_fraction=gpu_fraction)
++    model = load_target_model(scale=scale, gpu_fraction=gpu_fraction, pin_offloaded=pinned)
+     summary = get_offload_summary(model, scale=scale)
+     prompts = load_eval_prompts(domain="wikitext", num_prompts=1)
+     input_ids = prompts[:1].to(get_model_input_device(model))
+@@ -223,13 +266,16 @@ def profile_decode_bubbles(
+         "sm_idle_bubble_pct": round(wall_bubble_pct, 2),
+         "effective_pcie_gbps": round(eff_gbps, 2),
+     }])
++    if pinned or tag:
++        df["host_memory"] = "pinned" if pinned else "pageable"
++        df["pinned_mb"] = getattr(model, "_pinned_offload_mb", 0.0)
+ 
+     if save_outputs:
+         out_dir = get_project_root() / "results"
+         out_dir.mkdir(parents=True, exist_ok=True)
+-        trace_path = out_dir / f"trace_{scale}_frac{gpu_fraction}.json"
++        trace_path = out_dir / f"trace_{scale}_frac{gpu_fraction}{tag}.json"
+         prof.export_chrome_trace(str(trace_path))
+-        df.to_csv(out_dir / f"bubble_breakdown_{scale}.csv", index=False)
++        df.to_csv(out_dir / f"bubble_breakdown_{scale}{tag}.csv", index=False)
+ 
+     top_events_table = key_avgs.table(sort_by="self_cuda_time_total", row_limit=10)
+     del model

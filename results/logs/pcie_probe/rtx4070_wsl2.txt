@@ -1,0 +1,15 @@
+== RTX 4070 (WSL2), Sat Dec  5 21:22:04 PST 2026
+pageable host-to-GPU   8.6 GB/s
+pinned   host-to-GPU  21.6 GB/s
+pageable host-to-GPU   8.0 GB/s
+pinned   host-to-GPU  18.5 GB/s
+PCIe link while copying:
+name, pcie.link.gen.current, pcie.link.gen.max, pcie.link.width.current, pcie.link.width.max
+NVIDIA GeForce RTX 4070, 4, 4, 16, 16
+name, pcie.link.gen.current, pcie.link.gen.max, pcie.link.width.current, pcie.link.width.max
+NVIDIA GeForce RTX 4070, 4, 4, 16, 16
+
+pin 512 MiB (0.54 GB): OK
+pin 768 MiB (0.81 GB): OK
+pin 1024 MiB (1.07 GB): OK
+pin 1088 MiB (1.14 GB): FAILED, CUDA error: out of memory

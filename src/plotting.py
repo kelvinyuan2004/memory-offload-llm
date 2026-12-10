@@ -35,6 +35,7 @@ def _plot_against_cpu_baseline(ax, df, metric, std_col, color, marker, offload_l
     as a separate green reference point plus a dashed baseline across the panel. The two are
     different execution regimes, so they are never joined by a line. Each offloaded point is
     annotated with its speedup/slowdown relative to the CPU baseline (lower latency is better).
+    Sized for one ACL column (Figure 1 is 3.1 in wide).
     """
     xs = np.arange(len(df))
     vals = df[metric].to_numpy(dtype=float)
@@ -42,27 +43,32 @@ def _plot_against_cpu_baseline(ax, df, metric, std_col, color, marker, offload_l
     offloaded = (df["gpu_layers"] > 0).to_numpy()
 
     ax.errorbar(xs[offloaded], vals[offloaded], yerr=None if errs is None else errs[offloaded],
-                capsize=4, marker=marker, linewidth=2.2, markersize=7, color=color, label=offload_label)
+                capsize=2, marker=marker, linewidth=1.4, markersize=4, color=color, label=offload_label)
 
     cpu_val = None
     if (~offloaded).any():
         cpu_val = vals[~offloaded][0]
-        ax.axhline(cpu_val, color=CPU_COLOR, linestyle="--", linewidth=1.6, zorder=1)
+        ax.axhline(cpu_val, color=CPU_COLOR, linestyle="--", linewidth=1.0, zorder=1)
         # linestyle="--" draws nothing for a single point, but gives the legend entry a dashed
         # segment through the marker, so one entry explains both the green point and the line.
         ax.errorbar(xs[~offloaded], vals[~offloaded], yerr=None if errs is None else errs[~offloaded],
-                    capsize=4, marker="D", markersize=8, linestyle="--", linewidth=1.6, color=CPU_COLOR,
-                    label=f"Pure CPU baseline, 0% GPU ({cpu_val:.0f} {unit})")
+                    capsize=2, marker="D", markersize=4.5, linestyle="--", linewidth=1.0, color=CPU_COLOR,
+                    label="CPU only (0% residency)")
+        ax.annotate(f"{cpu_val:.0f}", (0, cpu_val), textcoords="offset points", xytext=(6, 3), ha="left",
+                    va="bottom", fontsize=6.3, color=CPU_COLOR, zorder=5)
 
     for x, v, is_off in zip(xs, vals, offloaded):
-        text = f"{v:.0f} ms"
-        if is_off and cpu_val is not None:
+        if not is_off:
+            continue  # the CPU point gets its own label above
+        text = f"{v:.0f}"
+        if cpu_val is not None:
             ratio = cpu_val / v
-            text += f"\n({ratio:.1f}× faster)" if ratio >= 1 else f"\n({1 / ratio:.1f}× slower)"
-        ax.annotate(text, (x, v), textcoords="offset points", xytext=(0, 10), ha="center", fontsize=9,
-                    zorder=5, bbox=dict(boxstyle="round,pad=0.2", fc="white", ec="none", alpha=0.9))
+            text += f"\n{ratio:.1f}\u00d7 faster" if ratio >= 1 else f"\n{1 / ratio:.1f}\u00d7 slower"
+        ax.annotate(text, (x, v), textcoords="offset points", xytext=(0, 5), ha="center", va="bottom",
+                    fontsize=6.3, linespacing=1.0, zorder=5,
+                    bbox=dict(boxstyle="round,pad=0.12", fc="white", ec="none", alpha=0.9))
 
-    ax.set_ylim(0, vals.max() * 1.45)  # headroom so the legend never covers point labels
+    ax.set_ylim(0, vals.max() * 1.42)  # headroom for the point labels (the legend sits above the panels)
 
 
 def plot_offload_scaling(
@@ -70,37 +76,42 @@ def plot_offload_scaling(
     scale: str = "full",
     save_dir: str | Path | None = None,
 ) -> plt.Figure:
-    """Renders Figure 1: Prefill TTFT speedup vs. Decode ITL PCIe bottleneck crossover."""
+    """Renders Figure 1 at paper size (one ACL column, 3.1 in): (a) prefill TTFT, (b) decode ITL."""
     x_pct = (df["gpu_fraction"] * 100).round().astype(int)
-    labels = [f"{p}%\n({g}/{t} L)" for p, g, t in zip(x_pct, df["gpu_layers"], df["total_layers"])]
+    labels = [f"{p}%\n({g}/{t})" for p, g, t in zip(x_pct, df["gpu_layers"], df["total_layers"])]
 
-    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(11.5, 4.4))
+    with plt.rc_context({"font.size": 7.5, "axes.labelsize": 7.5, "axes.titlesize": 8, "xtick.labelsize": 7,
+                         "ytick.labelsize": 7, "legend.fontsize": 6.5}):
+        fig, (ax1, ax2) = plt.subplots(2, 1, figsize=(3.1, 3.7), sharex=True)
 
-    # Same entity, same color in both panels: GPU offload is always blue, pure CPU always aqua.
-    _plot_against_cpu_baseline(ax1, df, "ttft_ms", "ttft_std_ms", color=GPU_COLOR, marker="o",
-                               offload_label="GPU offload (ratio vs. CPU)", unit="ms")
-    ax1.set_ylabel("Prefill Time-To-First-Token (ms)")
-    ax1.set_title("(a) Prefill Phase (L=128, BLAS-3 GEMM)\nAmortized Weight Transfer")
+        # Same entity, same color in both panels: GPU offload is always blue, pure CPU always aqua.
+        _plot_against_cpu_baseline(ax1, df, "ttft_ms", "ttft_std_ms", color=GPU_COLOR, marker="o",
+                                   offload_label="Offloaded (ratio vs. CPU)", unit="ms")
+        ax1.set_ylabel("TTFT (ms)")
+        ax1.set_title("(a) Prefill: time to first token", loc="left")
 
-    _plot_against_cpu_baseline(ax2, df, "itl_ms", "itl_std_ms", color=GPU_COLOR, marker="o",
-                               offload_label="GPU offload (ratio vs. CPU)", unit="ms/tok")
-    ax2.set_ylabel("Decode Inter-Token Latency (ms/token)")
-    ax2.set_title("(b) Autoregressive Decode (B=1, BLAS-2 GEMV)\nPCIe Weight-Streaming Bottleneck")
+        _plot_against_cpu_baseline(ax2, df, "itl_ms", "itl_std_ms", color=GPU_COLOR, marker="o",
+                                   offload_label="Offloaded (ratio vs. CPU)", unit="ms/token")
+        ax2.set_ylabel("ITL (ms/token)")
+        ax2.set_title("(b) Decode: inter-token latency", loc="left")
+        ax2.set_xticks(range(len(df)))
+        ax2.set_xticklabels(labels)
+        ax2.set_xlabel("GPU layer residency (layers on GPU / total)")
 
-    for ax in (ax1, ax2):
-        ax.set_xticks(range(len(df)))
-        ax.set_xticklabels(labels)
-        ax.set_xlabel("GPU Layer Residency")
-        _style_grid(ax)
-        ax.legend(loc="upper right")
-        ax.set_xlim(-0.5, len(df) - 0.5)  # keep end-point labels inside the axes
+        for ax in (ax1, ax2):
+            _style_grid(ax)
+            ax.set_xlim(-0.5, len(df) - 0.5)  # keep end-point labels inside the axes
 
-    fig.tight_layout()
-    if save_dir is not None:
-        out = Path(save_dir)
-        out.mkdir(parents=True, exist_ok=True)
-        for ext in ("pdf", "png"):
-            fig.savefig(out / f"fig1_offload_scaling_{scale}.{ext}", dpi=300, bbox_inches="tight")
+        # One shared legend above both panels, so it never covers a point label.
+        handles, names = ax1.get_legend_handles_labels()
+        fig.legend(handles, names, loc="upper center", ncol=2, frameon=False, handlelength=1.8,
+                   columnspacing=1.2, bbox_to_anchor=(0.5, 1.0))
+        fig.tight_layout(h_pad=0.6, rect=(0, 0, 1, 0.95))
+        if save_dir is not None:
+            out = Path(save_dir)
+            out.mkdir(parents=True, exist_ok=True)
+            for ext in ("pdf", "png"):
+                fig.savefig(out / f"fig1_offload_scaling_{scale}.{ext}", dpi=300, bbox_inches="tight")
     return fig
 
 
@@ -135,7 +146,10 @@ def plot_mixed_precision_roofline(
 
     ax1.set_xticks(x)
     ax1.set_xticklabels(bar_labels)
-    ax1.set_ylabel("Offload Latency, 16 Spilled Layers (ms)")
+    # Spill size from the data: the benchmark offloads num_layers // 2 layers, which differs by model
+    # (16 for OPT-6.7B, 20 for OPT-13B). INT8/INT4 move the same weights in fewer bytes.
+    spill_gb = float(g1.loc[g1["precision"] == "FP16", "pcie_spill_mb"].iloc[0]) / 1000.0
+    ax1.set_ylabel(f"Offload Latency for {spill_gb:.1f} GB of FP16 Weights (ms)")
     ax1.set_title(r"(a) Host-Memory Pinning & Mixed Precision ($\gamma$=1)" "\nPer-layer microbenchmark, extrapolated")
     ax1.legend(loc="upper right")
     _style_grid(ax1, axis="y")
@@ -150,8 +164,9 @@ def plot_mixed_precision_roofline(
     width = 0.35
     # Neutrals here on purpose: panel (a) already uses orange = transfer and blue = GPU compute,
     # so reusing those hues for "total" and "per-token" would imply the wrong meaning.
-    ax2.bar(x_g - width / 2, step_totals, width=width, color=NEUTRAL_LIGHT, label="Total Blocked Step Time (FP16 Pinned)")
-    ax2.bar(x_g + width / 2, amortized, width=width, color=NEUTRAL_DARK,
+    ax2.bar(x_g - width / 2, step_totals, width=width, color=NEUTRAL_LIGHT, edgecolor="white", linewidth=1.0,
+            label="Total Blocked Step Time (FP16 Pinned)")
+    ax2.bar(x_g + width / 2, amortized, width=width, color=NEUTRAL_DARK, edgecolor="white", linewidth=1.0,
             label="Amortized Latency / Candidate Token (if all accepted)")
 
     int4_g16 = df[(df["precision"] == "INT4") & (df["host_memory"] == "Pinned") & (df["gamma_block"] == 16)]
@@ -161,8 +176,12 @@ def plot_mixed_precision_roofline(
                     label=rf"INT4 Pinned ($\gamma$=16): {i4_tot:.1f} ms ({i4_tot/16:.1f} ms/tok)")
 
     for idx, (st, am) in enumerate(zip(step_totals, amortized)):
-        ax2.annotate(f"{st:.0f}ms", (idx - width / 2, st), textcoords="offset points", xytext=(0, 4), ha="center", fontsize=8.5)
-        ax2.annotate(f"{am:.1f}ms", (idx + width / 2, am), textcoords="offset points", xytext=(0, 4), ha="center", fontsize=8.5)
+        if abs(st - am) <= 0.01 * st:
+            # gamma = 1: both bars are the same number, so one label centered over the pair
+            ax2.annotate(f"{st:.0f} ms", (idx, st), textcoords="offset points", xytext=(0, 4), ha="center", fontsize=8.5)
+            continue
+        ax2.annotate(f"{st:.0f} ms", (idx - width / 2, st), textcoords="offset points", xytext=(0, 4), ha="center", fontsize=8.5)
+        ax2.annotate(f"{am:.1f} ms", (idx + width / 2, am), textcoords="offset points", xytext=(0, 4), ha="center", fontsize=8.5)
 
     ax2.set_xticks(x_g)
     ax2.set_xticklabels([rf"$\gamma$ = {g}" for g in gammas])
@@ -340,8 +359,8 @@ def plot_decode_timeline(
         _bracket(ax, rel(res_lo), rel(res_hi), 1.42, f"{res_label}\nlayers: {res_hi - res_lo:.0f} ms")
         for k, L in enumerate(layers):
             text = (f"1 offloaded layer: {L['period']:.0f} ms\n"
-                    f"{L['copy_pct']:.0f}% copying · GPU idle {L['idle_pct']:.0f}%") if k == 0 \
-                else f"offloaded layer\n{L['period']:.0f} ms"
+                    f"{L['copy_pct']:.0f}% copying weights") if k == 0 \
+                else f"1 offloaded layer\n{L['period']:.0f} ms"
             _bracket(ax, rel(L["lo"]), rel(L["hi"]) - 0.4, 1.42, text)
 
         ax.set_yticks([lane_y["cpu"], lane_y["gpu"]])
@@ -420,7 +439,7 @@ def plot_speculative_scaling(sweeps: dict, scale: str, save_dir=None, cost_fract
                 ymax = max(ymax, float(d["speedup"].max()))
         # Direct labels at the right end, nudged apart so they never overlap.
         end_labels.sort()
-        min_gap = 0.06 * ymax * 1.25
+        min_gap = 0.075 * ymax * 1.25
         for i in range(1, len(end_labels)):
             end_labels[i][0] = max(end_labels[i][0], end_labels[i - 1][0] + min_gap)
         x_end = float(max(sweeps[fracs[0]]["gamma"]))
@@ -431,25 +450,43 @@ def plot_speculative_scaling(sweeps: dict, scale: str, save_dir=None, cost_fract
         ax1.hlines(1.0, 0.8, x_end * 1.15, color=NEUTRAL_DARK, linestyle="--", linewidth=0.9, zorder=2)
         ax1.annotate("offloaded greedy ($\\gamma$ = 0)", (1, 1.0), xytext=(0, -9), textcoords="offset points",
                      fontsize=6.8, color=NEUTRAL_DARK)
-        # Pure-CPU parity, one line per domain: the two domains' greedy baselines differ, so one
-        # averaged line can put a curve on the wrong side of its own domain's CPU speed. A parity line
-        # only applies to the curves of the residency whose CSV holds the same-session CPU baseline.
-        parity_handles = []
+        # Pure-CPU parity, one line per domain AND per residency. Each curve is a speedup over the
+        # offloaded greedy step of its own residency, so the CPU line it is read against must use that
+        # same denominator: parity = greedy ITL at that residency / CPU ITL. The CPU ITL does not depend
+        # on residency, so it is measured once (in whichever CSV holds CPU rows) and reused for every
+        # residency; the caption must say the CPU time comes from that run.
+        cpu_itl = {}
         for f in fracs:
             df = sweeps[f]
             if "cpu_itl_ms" in df.columns and (df["target_placement"] == "cpu").any():
-                base = df[(df["target_placement"] == "offloaded") & (df["gamma"] == 0)]
-                for k, (dom, (name, color)) in enumerate(DOMAIN_STYLE.items()):
-                    b = base[base["domain"] == dom]
-                    if b.empty:
-                        continue
-                    parity = float(b["t_base_ms"].iloc[0] / b["cpu_itl_ms"].iloc[0])
-                    # Offset dashes so two near-equal lines both stay visible.
-                    ax1.hlines(parity, 0.8, x_end * 1.04, color=color, linestyle=(k * 1.6, (1.6, 1.6)),
-                               linewidth=1.2, zorder=2)
-                    parity_handles.append(plt.Line2D([], [], color=color, linestyle=(0, (1.6, 1.6)), linewidth=1.2,
-                                                     label=f"{name.split(' ')[0]} on CPU ({parity:.2f}$\\times$)"))
-                    ymax = max(ymax, parity)
+                for dom in DOMAIN_STYLE:
+                    rows = df[(df["target_placement"] == "offloaded") & (df["domain"] == dom)]
+                    if not rows.empty and dom not in cpu_itl:
+                        cpu_itl[dom] = float(rows["cpu_itl_ms"].iloc[0])
+        parity_handles, parity_vals = [], {dom: [] for dom in DOMAIN_STYLE}
+        for f in fracs:
+            df = sweeps[f]
+            base = df[(df["target_placement"] == "offloaded") & (df["gamma"] == 0)]
+            pair = []
+            for k, (dom, (name, color)) in enumerate(DOMAIN_STYLE.items()):
+                b = base[base["domain"] == dom]
+                if b.empty or dom not in cpu_itl:
+                    continue
+                parity = float(b["t_base_ms"].iloc[0] / cpu_itl[dom])
+                # Offset dashes so two near-equal lines both stay visible.
+                ax1.hlines(parity, 0.8, x_end * 1.04, color=color, linestyle=(k * 1.6, (1.6, 1.6)),
+                           linewidth=1.2, zorder=2)
+                parity_vals[dom].append(parity)
+                pair.append(parity)
+                ymax = max(ymax, parity)
+            if pair:
+                # One direct label per residency, so each pair of CPU lines says which curves it belongs to.
+                ax1.annotate(f"CPU, {f:.0%}", (0.84, max(pair)), xytext=(0, 2), textcoords="offset points",
+                             fontsize=6.0, color=NEUTRAL_DARK, va="bottom")
+        for dom, (name, color) in DOMAIN_STYLE.items():
+            if parity_vals[dom]:  # values go in the caption; the legend only names the line
+                parity_handles.append(plt.Line2D([], [], color=color, linestyle=(0, (1.6, 1.6)), linewidth=1.2,
+                                                 label=f"{name.split(' ')[0]} on CPU"))
         ax1.set_xscale("log", base=2)
         gammas = sorted(int(g) for g in sweeps[fracs[0]]["gamma"].unique() if g > 0)
         ax1.set_xticks(gammas)

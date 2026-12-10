@@ -22,3 +22,9 @@ results/trace_*.json
 .vscode/
 .idea/
 .DS_Store
+
+# Build metadata from `pip install -e .`
+*.egg-info/
+
+# Per-run code tarballs: redundant with git_head.txt + uncommitted.diff in the same folder
+results/**/code_snapshot.tgz
